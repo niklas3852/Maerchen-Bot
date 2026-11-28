@@ -40,7 +40,7 @@ x-bot-secrets: &bot-secrets
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:latest
     environment:
       POSTGRES_DB: maerchen
       POSTGRES_USER: maerchen
@@ -59,7 +59,7 @@ services:
       - no-new-privileges:true
 
   clamav:
-    image: clamav/clamav:stable_base
+    image: clamav/clamav:latest
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -132,7 +132,7 @@ services:
       - no-new-privileges:true
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:latest
     profiles: ["local-storage"]
     command: server /data --console-address ":9001"
     environment:
