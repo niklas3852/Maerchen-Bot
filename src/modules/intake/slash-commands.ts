@@ -8,10 +8,10 @@ import { ConflictError } from '../../domain/errors.js';
 import { createStartModal } from './dm-handler.js';
 import { clearDirectMessagePanel, renderDirectMessagePanel } from './direct-message-panel.js';
 import { helpMessage, historyMessage, historyPageSize } from './history.js';
-import { portalIntakeHint } from './portal-link.js';
+import { portalIntakeEnabledFor, portalIntakeHint } from './portal-link.js';
 
 export interface SlashCommandDependencies {
-  config: Pick<AppConfig, 'interactionSigningSecret' | 'portalIntakeEnabled' | 'portalPublicUrl'>;
+  config: Pick<AppConfig, 'interactionSigningSecret' | 'portalIntakeEnabled' | 'portalIntakePilotUserIds' | 'portalPublicUrl'>;
   repository: SubmissionRepository;
 }
 
@@ -79,7 +79,7 @@ export async function handleDirectMessageSlashCommand(
       );
       return true;
     }
-    if (dependencies.config.portalIntakeEnabled) {
+    if (portalIntakeEnabledFor(dependencies.config, interaction.user.id)) {
       await interaction.deferReply();
       await replaceSlashResponseWithPanel(
         interaction,

@@ -542,3 +542,17 @@ func TestPortalRequestLogsUseRequestAndSubmissionReferencesWithoutSensitiveValue
 		t.Fatalf("request log leaked sensitive input: %s", output)
 	}
 }
+
+func TestPortalRouteNamesKeepUploadAndSubmitMetricsSeparate(t *testing.T) {
+	cases := map[string]string{
+		"/api/submissions/submission-1/uploads":              "submission_upload",
+		"/api/submissions/submission-1/uploads/attachment-1": "submission_upload",
+		"/api/submissions/submission-1/submit":               "submission_submit",
+		"/api/submissions/submission-1/preview":              "submission_preview",
+	}
+	for path, expected := range cases {
+		if actual := routeName(path); actual != expected {
+			t.Errorf("routeName(%q) = %q, want %q", path, actual, expected)
+		}
+	}
+}

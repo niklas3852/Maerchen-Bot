@@ -94,6 +94,8 @@ curl --fail http://127.0.0.1:${PORTAL_HOST_PORT:-8080}/healthz
 
 Die vollständige Qualitäts-, Sicherheits-, Backup- und Staging-Abnahme steht in [`docs/web-portal-agent-plan/06-qualitaet-staging-protokoll.md`](docs/web-portal-agent-plan/06-qualitaet-staging-protokoll.md). `PORTAL_INTAKE_ENABLED` bleibt bis zu dieser Abnahme auf `false`.
 
+Für den tatsächlichen Pilot- und Livegang gibt es keine automatische globale Freigabe: [`docs/web-portal-agent-plan/07-livegang-betriebshandbuch.md`](docs/web-portal-agent-plan/07-livegang-betriebshandbuch.md) beschreibt die Freigabestufen und die Skripte `scripts/portal-rollout.sh` sowie `scripts/portal-rollout-status.sh`. Der Rückweg deaktiviert ausschließlich den Portal-Einstieg und lässt alle bereits eingereichten Einsendungen sicher in der bestehenden Outbox.
+
 Nach dem ersten Start die privaten Slash-Befehle registrieren:
 
 ~~~bash

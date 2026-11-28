@@ -29,7 +29,7 @@ import {
 } from '../../utils/interaction-id.js';
 import { clearDirectMessagePanel, renderDirectMessagePanel } from './direct-message-panel.js';
 import { handleDirectCommand, helpMessage, historyMessage, historyPageSize } from './history.js';
-import { portalIntakeHint } from './portal-link.js';
+import { portalIntakeEnabledFor, portalIntakeHint } from './portal-link.js';
 
 export interface IntakeDependencies {
   config: Pick<
@@ -42,6 +42,7 @@ export interface IntakeDependencies {
     | 'dailyLimitBypassUserIds'
     | 'maxDmMessagesPerMinute'
     | 'portalIntakeEnabled'
+    | 'portalIntakePilotUserIds'
     | 'portalPublicUrl'
   >;
   repository: SubmissionRepository;
@@ -241,7 +242,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   if (!draft) {
     await showHomePanel(
       message,
-      dependencies.config.portalIntakeEnabled
+      portalIntakeEnabledFor(dependencies.config, message.author.id)
         ? portalIntakeHint(dependencies.config)
         : isStartCommand(text) ? messages.content.intake.startHint : welcomeText(),
       dependencies
@@ -358,7 +359,7 @@ export async function handleIntakeButton(
             dependencies.config.interactionSigningSecret
           )
         );
-      } else if (dependencies.config.portalIntakeEnabled) {
+      } else if (portalIntakeEnabledFor(dependencies.config, interaction.user.id)) {
         await interaction.deferUpdate();
         await interaction.editReply(intakeHomeMessage(portalIntakeHint(dependencies.config)));
       } else {
@@ -575,7 +576,7 @@ export async function handleIntakeModal(
     return true;
   }
 
-  if (payload.action === 'create' && dependencies.config.portalIntakeEnabled) {
+  if (payload.action === 'create' && portalIntakeEnabledFor(dependencies.config, interaction.user.id)) {
     await interaction.editReply(portalIntakeHint(dependencies.config));
     return true;
   }

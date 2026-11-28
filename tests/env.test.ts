@@ -56,17 +56,24 @@ describe('portal intake rollout configuration', () => {
     const config = loadConfig(environment());
 
     expect(config.portalIntakeEnabled).toBe(false);
+    expect(config.portalIntakePilotUserIds).toEqual([]);
     expect(config.portalPublicUrl).toBeUndefined();
   });
 
   it('requires a public portal URL before redirecting fresh DM starts', () => {
     expect(() => loadConfig(environment({ PORTAL_INTAKE_ENABLED: 'true' }))).toThrow('PORTAL_PUBLIC_URL');
+    expect(() => loadConfig(environment({ PORTAL_INTAKE_PILOT_USER_IDS: '123456789' }))).toThrow('PORTAL_PUBLIC_URL');
   });
 
   it('requires HTTPS for the enabled production portal', () => {
     expect(() => loadConfig(environment({
       NODE_ENV: 'production',
       PORTAL_INTAKE_ENABLED: 'true',
+      PORTAL_PUBLIC_URL: 'http://portal.example.test'
+    }))).toThrow('HTTPS');
+    expect(() => loadConfig(environment({
+      NODE_ENV: 'production',
+      PORTAL_INTAKE_PILOT_USER_IDS: '123456789',
       PORTAL_PUBLIC_URL: 'http://portal.example.test'
     }))).toThrow('HTTPS');
   });
@@ -79,5 +86,19 @@ describe('portal intake rollout configuration', () => {
 
     expect(config.portalIntakeEnabled).toBe(true);
     expect(config.portalPublicUrl).toBe('https://portal.example.test');
+  });
+
+  it('accepts only numeric Discord user IDs for a pilot rollout', () => {
+    const config = loadConfig(environment({
+      PORTAL_INTAKE_PILOT_USER_IDS: '123456789,987654321',
+      PORTAL_PUBLIC_URL: 'https://portal.example.test'
+    }));
+
+    expect(config.portalIntakeEnabled).toBe(false);
+    expect(config.portalIntakePilotUserIds).toEqual(['123456789', '987654321']);
+    expect(() => loadConfig(environment({
+      PORTAL_INTAKE_PILOT_USER_IDS: 'not-a-discord-id',
+      PORTAL_PUBLIC_URL: 'https://portal.example.test'
+    }))).toThrow();
   });
 });

@@ -65,6 +65,12 @@ func routeName(path string) string {
 		return "logout"
 	case path == "/api/submissions":
 		return "submissions"
+	case strings.HasSuffix(path, "/submit"):
+		return "submission_submit"
+	case strings.HasSuffix(path, "/preview"):
+		return "submission_preview"
+	case strings.HasSuffix(path, "/uploads") || strings.Contains(path, "/uploads/"):
+		return "submission_upload"
 	case strings.HasPrefix(path, "/api/submissions/"):
 		return "submission"
 	case strings.HasPrefix(path, "/api/"):

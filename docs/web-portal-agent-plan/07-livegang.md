@@ -1,5 +1,7 @@
 # 07 – Livegang und Rückweg
 
+Die ausführbare Freigabe- und Rückweg-Prozedur steht in [07-livegang-betriebshandbuch.md](07-livegang-betriebshandbuch.md).
+
 ## Reihenfolge des Rollouts
 
 1. Datenbankmigration in einem Wartungsfenster ausführen und prüfen.

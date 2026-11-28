@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SubmissionRepository } from '../src/db/repository.js';
 import { handleDirectMessage, handleIntakeButton, handleIntakeModal } from '../src/modules/intake/dm-handler.js';
 import { handleDirectMessageSlashCommand } from '../src/modules/intake/slash-commands.js';
+import { portalIntakeEnabledFor } from '../src/modules/intake/portal-link.js';
 import { createIntakeModalId } from '../src/utils/interaction-id.js';
 import { detailWith } from './fixtures/submission.js';
 
@@ -13,6 +14,7 @@ const authorId = '123456789012345678';
 const portalConfig = {
   interactionSigningSecret: secret,
   portalIntakeEnabled: true,
+  portalIntakePilotUserIds: [],
   portalPublicUrl: portalURL,
   discordGuildId: '123456789',
   maxFilesPerSubmission: 10,
@@ -33,7 +35,35 @@ function portalRepository(overrides: Record<string, unknown> = {}): SubmissionRe
 }
 
 describe('portal intake rollout', () => {
-  it('sends a fresh !start DM to the configured portal panel', async () => {
+  it('limits a pilot rollout to its configured Discord user IDs', () => {
+    const pilotConfig = { ...portalConfig, portalIntakeEnabled: false, portalIntakePilotUserIds: [authorId] };
+
+    expect(portalIntakeEnabledFor(pilotConfig, authorId)).toBe(true);
+    expect(portalIntakeEnabledFor(pilotConfig, '987654321098765432')).toBe(false);
+  });
+
+  it('keeps a non-pilot on the legacy start modal while a pilot sees the portal', async () => {
+    const pilotConfig = { ...portalConfig, portalIntakeEnabled: false, portalIntakePilotUserIds: [authorId] };
+    const interaction = {
+      guildId: null,
+      customId: 'home:start',
+      user: { id: '987654321098765432' },
+      deferUpdate: vi.fn(async () => undefined),
+      editReply: vi.fn(async () => undefined),
+      showModal: vi.fn(async () => undefined)
+    };
+
+    await handleIntakeButton(interaction as never, {
+      config: pilotConfig,
+      repository: portalRepository(),
+      attachments: {} as never
+    });
+
+    expect(interaction.showModal).toHaveBeenCalledOnce();
+    expect(interaction.editReply).not.toHaveBeenCalled();
+  });
+
+  it('sends a pilot’s fresh !start DM to the configured portal panel', async () => {
     const panel = { id: 'panel-1', author: { bot: true }, components: [], delete: vi.fn(async () => undefined) };
     const message = {
       guildId: null,
@@ -47,7 +77,7 @@ describe('portal intake rollout', () => {
     };
 
     await handleDirectMessage(message as never, {
-      config: portalConfig,
+      config: { ...portalConfig, portalIntakeEnabled: false, portalIntakePilotUserIds: [authorId] },
       repository: portalRepository(),
       attachments: {} as never
     });

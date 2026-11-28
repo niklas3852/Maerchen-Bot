@@ -50,6 +50,7 @@ const scalarSchema = z.object({
   clamavRequired: z.boolean(),
   healthPort: z.number().int().min(1).max(65_535).default(3000),
   portalIntakeEnabled: z.boolean().default(false),
+  portalIntakePilotUserIds: z.array(z.string().regex(/^\d+$/)).default([]),
   portalPublicUrl: z.string().url().optional()
 });
 
@@ -110,14 +111,16 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     clamavRequired: bool(source.CLAMAV_REQUIRED, true),
     healthPort: integer(source.HEALTH_PORT, 3000),
     portalIntakeEnabled: bool(source.PORTAL_INTAKE_ENABLED, false),
+    portalIntakePilotUserIds: csv(source.PORTAL_INTAKE_PILOT_USER_IDS ?? ''),
     portalPublicUrl: source.PORTAL_PUBLIC_URL || undefined
   });
 
-  if (parsed.portalIntakeEnabled && !parsed.portalPublicUrl) {
-    throw new Error('PORTAL_PUBLIC_URL is required when PORTAL_INTAKE_ENABLED is true');
+  const portalIntakeActive = parsed.portalIntakeEnabled || parsed.portalIntakePilotUserIds.length > 0;
+  if (portalIntakeActive && !parsed.portalPublicUrl) {
+    throw new Error('PORTAL_PUBLIC_URL is required when portal intake is enabled for everyone or a pilot group');
   }
-  if (parsed.nodeEnv === 'production' && parsed.portalIntakeEnabled && !parsed.portalPublicUrl?.startsWith('https://')) {
-    throw new Error('PORTAL_PUBLIC_URL must use HTTPS when PORTAL_INTAKE_ENABLED is true in production');
+  if (parsed.nodeEnv === 'production' && portalIntakeActive && !parsed.portalPublicUrl?.startsWith('https://')) {
+    throw new Error('PORTAL_PUBLIC_URL must use HTTPS when portal intake is active in production');
   }
 
   return {
