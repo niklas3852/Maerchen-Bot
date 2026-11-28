@@ -1,4 +1,4 @@
-import { ChannelType, Client, GatewayIntentBits, type GuildTextBasedChannel } from 'discord.js';
+import { ChannelType, Client, GatewayIntentBits, type MessageCreateOptions } from 'discord.js';
 import { randomUUID } from 'node:crypto';
 
 import type pino from 'pino';
@@ -10,12 +10,41 @@ import { moderationMessage, publicMessage } from '../../discord/messages.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import { ObjectStorage } from '../../services/object-storage.js';
 
+interface WorkerMessage {
+  id: string;
+  author: { id: string };
+  embeds: { footer?: { text?: string | null } | null }[];
+}
+
+interface WorkerTextChannel {
+  type: ChannelType;
+  isTextBased(): boolean;
+  messages: {
+    fetch(input: { limit: number }): Promise<{ find(predicate: (message: WorkerMessage) => boolean): WorkerMessage | undefined }>;
+  };
+  send(options: MessageCreateOptions & { files: { attachment: Buffer; name: string }[] }): Promise<{ id: string }>;
+}
+
+export interface PublicationDiscordClient {
+  login(token: string): Promise<unknown>;
+  isReady(): boolean;
+  once(event: 'ready', listener: () => void): unknown;
+  destroy(): void;
+  user: { id: string } | null;
+  channels: { fetch(id: string): Promise<unknown> };
+  users: {
+    fetch(id: string): Promise<{
+      send(options: Pick<MessageCreateOptions, 'content' | 'allowedMentions'>): Promise<unknown>;
+    }>;
+  };
+}
+
 function wait(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 export class PublicationWorker {
-  private readonly client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  private readonly client: PublicationDiscordClient;
   private stopped = false;
   private readonly workerId = 'worker-' + randomUUID();
   private lastMaintenanceAt = 0;
@@ -33,8 +62,11 @@ export class PublicationWorker {
     >,
     private readonly repository: SubmissionRepository,
     private readonly storage: ObjectStorage,
-    private readonly logger: pino.Logger
-  ) {}
+    private readonly logger: pino.Logger,
+    client: PublicationDiscordClient = new Client({ intents: [GatewayIntentBits.Guilds] })
+  ) {
+    this.client = client;
+  }
 
   async start(): Promise<void> {
     await this.client.login(this.config.discordToken);
@@ -217,17 +249,16 @@ export class PublicationWorker {
     return submission;
   }
 
-  private async textChannel(id: string): Promise<GuildTextBasedChannel> {
+  private async textChannel(id: string): Promise<WorkerTextChannel> {
     const channel = await this.client.channels.fetch(id);
     if (
-      !channel ||
-      !channel.isTextBased() ||
+      !isWorkerTextChannel(channel) ||
       channel.type === ChannelType.DM ||
       channel.type === ChannelType.GroupDM
     ) {
       throw new Error('Configured channel is not text-based: ' + id);
     }
-    return channel as GuildTextBasedChannel;
+    return channel;
   }
 
   private async discordFiles(submission: SubmissionDetail): Promise<{ attachment: Buffer; name: string }[]> {
@@ -239,12 +270,20 @@ export class PublicationWorker {
     );
   }
 
-  private async findExistingMessage(channel: GuildTextBasedChannel, marker: string) {
+  private async findExistingMessage(channel: WorkerTextChannel, marker: string) {
     const messages = await channel.messages.fetch({ limit: 100 });
     return messages.find(
       (message) =>
         message.author.id === this.client.user?.id &&
-        message.embeds.some((embed) => embed.footer?.text.includes(marker))
+        message.embeds.some((embed) => embed.footer?.text?.includes(marker))
     );
   }
+}
+
+function isWorkerTextChannel(value: unknown): value is WorkerTextChannel {
+  if (!value || typeof value !== 'object') {
+    return false;
+  }
+  const channel = value as Partial<WorkerTextChannel>;
+  return typeof channel.isTextBased === 'function' && channel.isTextBased() && Boolean(channel.messages) && typeof channel.send === 'function';
 }

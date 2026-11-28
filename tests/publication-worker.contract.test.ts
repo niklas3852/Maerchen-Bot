@@ -1,0 +1,144 @@
+import { ChannelType, type MessageCreateOptions } from 'discord.js';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { SubmissionRepository } from '../src/db/repository.js';
+import type { ClaimedJob } from '../src/db/repository.js';
+import type { SubmissionDetail } from '../src/domain/submission.js';
+import { PublicationWorker, type PublicationDiscordClient } from '../src/modules/publication/worker.js';
+import type { ObjectStorage } from '../src/services/object-storage.js';
+import { baselineSubmission, detailWith } from './fixtures/submission.js';
+
+type RecordedMessage = MessageCreateOptions & { files: { attachment: Buffer; name: string }[] };
+
+function job(type: ClaimedJob['type']): ClaimedJob {
+  return {
+    id: 'job-1',
+    type,
+    submissionId: baselineSubmission.id,
+    attempts: 1,
+    payload: {}
+  };
+}
+
+function workerHarness(initial: SubmissionDetail) {
+  let current = initial;
+  const moderationMessages: RecordedMessage[] = [];
+  const publicMessages: RecordedMessage[] = [];
+  const directMessages: Array<Pick<MessageCreateOptions, 'content' | 'allowedMentions'>> = [];
+
+  const moderationChannel = {
+    type: ChannelType.GuildText,
+    isTextBased: () => true,
+    messages: { fetch: async () => [] },
+    send: async (message: RecordedMessage) => {
+      moderationMessages.push(message);
+      return { id: 'moderation-message-1' };
+    }
+  };
+  const publicChannel = {
+    type: ChannelType.GuildText,
+    isTextBased: () => true,
+    messages: { fetch: async () => [] },
+    send: async (message: RecordedMessage) => {
+      publicMessages.push(message);
+      return { id: 'public-message-1' };
+    }
+  };
+  const client: PublicationDiscordClient = {
+    login: async () => undefined,
+    isReady: () => true,
+    once: () => undefined,
+    destroy: () => undefined,
+    user: { id: 'marmeladenoma-bot' },
+    channels: {
+      fetch: async (id: string) => id === 'moderation-channel' ? moderationChannel : publicChannel
+    },
+    users: {
+      fetch: async () => ({
+        send: async (message) => {
+          directMessages.push(message);
+        }
+      })
+    }
+  };
+  const repository = {
+    getDetail: vi.fn(async () => current),
+    recordModerationMessage: vi.fn(async () => {
+      current = detailWith({ moderationMessageId: 'moderation-message-1' });
+    }),
+    markPublishing: vi.fn(async () => {
+      current = detailWith({ status: 'PUBLISHING' });
+      return current;
+    }),
+    markPublished: vi.fn(async () => {
+      current = detailWith({ status: 'PUBLISHED', publicMessageId: 'public-message-1' });
+    })
+  } as unknown as SubmissionRepository;
+  const storage = {
+    get: vi.fn(async (key: string) => Buffer.from('stored:' + key))
+  } as unknown as ObjectStorage;
+  const worker = new PublicationWorker(
+    {
+      discordToken: 'test-token',
+      moderationChannelId: 'moderation-channel',
+      publicChannelId: 'public-channel',
+      interactionSigningSecret: 'baseline-contract-signing-secret',
+      maxDraftAgeHours: 48,
+      expiredRetentionDays: 7,
+      rejectedRetentionDays: 30
+    },
+    repository,
+    storage,
+    { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+    client
+  );
+
+  return {
+    dispatch: (worker as unknown as { dispatch(next: ClaimedJob): Promise<void> }).dispatch.bind(worker),
+    moderationMessages,
+    publicMessages,
+    directMessages,
+    repository,
+    storage
+  };
+}
+
+describe('PublicationWorker-Vertrag', () => {
+  it('erstellt für eine Einsendung in Prüfung genau eine Moderationskarte mit allen Dateien', async () => {
+    const harness = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null }));
+
+    await harness.dispatch(job('SEND_MODERATION_CARD'));
+    await harness.dispatch(job('SEND_MODERATION_CARD'));
+
+    expect(harness.moderationMessages).toHaveLength(1);
+    expect(harness.moderationMessages[0]!.files).toEqual([
+      { attachment: Buffer.from('stored:submissions/6b792d5e/laterne-im-schnee.png'), name: 'laterne-im-schnee.png' },
+      { attachment: Buffer.from('stored:submissions/6b792d5e/winterlied.pdf'), name: 'winterlied.pdf' }
+    ]);
+    expect(harness.repository.recordModerationMessage).toHaveBeenCalledWith(baselineSubmission.id, 'moderation-message-1');
+  });
+
+  it('veröffentlicht eine angenommene Einsendung nur einmal und informiert per Discord-DM', async () => {
+    const harness = workerHarness(detailWith({ status: 'APPROVED', publicMessageId: null }));
+
+    await harness.dispatch(job('PUBLISH_SUBMISSION'));
+    await harness.dispatch(job('PUBLISH_SUBMISSION'));
+
+    expect(harness.repository.markPublishing).toHaveBeenCalledWith(baselineSubmission.id);
+    expect(harness.publicMessages).toHaveLength(1);
+    expect(harness.publicMessages[0]!.embeds![0]!.toJSON().title).toBe('🎄 Die kleine Laterne im Schnee');
+    expect(harness.directMessages[0]?.content).toContain('Deine Einsendung wurde veröffentlicht');
+  });
+
+  it('informiert bei Ablehnung ausschließlich über die bestehende Discord-DM', async () => {
+    const harness = workerHarness(detailWith({ status: 'REJECTED' }));
+
+    await harness.dispatch(job('NOTIFY_REJECTION'));
+
+    expect(harness.moderationMessages).toHaveLength(0);
+    expect(harness.publicMessages).toHaveLength(0);
+    expect(harness.directMessages).toEqual([
+      expect.objectContaining({ content: expect.stringContaining('Dieses Mal wird sie leider nicht veröffentlicht') })
+    ]);
+  });
+});
