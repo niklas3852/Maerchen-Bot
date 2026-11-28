@@ -178,7 +178,10 @@ export class PublicationWorker {
   private async notifyAccepted(submission: SubmissionDetail): Promise<void> {
     const user = await this.client.users.fetch(submission.authorId);
     await user.send({
-      content: formatMessage(messages.content.notifications.accepted, { reference: submission.reference }),
+      content: formatMessage(messages.content.notifications.accepted, {
+        reference: submission.reference,
+        publicChannelId: this.config.publicChannelId
+      }),
       allowedMentions: { parse: [] }
     });
   }

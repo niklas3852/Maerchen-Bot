@@ -10,7 +10,11 @@ describe('message catalogue', () => {
   });
 
   it('renders only configured templates with their dynamic values', () => {
-    expect(formatMessage(messages.content.notifications.accepted, { reference: 'M-2026-TEST' })).toContain('M-2026-TEST');
+    const accepted = formatMessage(messages.content.notifications.accepted, {
+      publicChannelId: '123456789'
+    });
+
+    expect(accepted).toContain('<#123456789>');
     expect(formatMessage(messages.content.intake.tooManyFiles, { maxFiles: 10 })).toContain('10');
   });
 
