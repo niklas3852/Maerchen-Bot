@@ -7,6 +7,6 @@ dist
 web/dist
 coverage
 secrets
-.env
+config/.env
 .env.*
 npm-debug.log*
