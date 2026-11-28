@@ -8,6 +8,7 @@ import {
   handleIntakeButton,
   handleIntakeModal,
   handleDirectMessage,
+  handleTextPartSelect,
   isExpectedUserError
 } from './modules/intake/dm-handler.js';
 import { handleHistoryButton } from './modules/intake/history.js';
@@ -56,10 +57,13 @@ async function main(): Promise<void> {
   client.on('interactionCreate', async (interaction) => {
     if (interaction.isChatInputCommand()) {
       try {
-        await handleDirectMessageSlashCommand(interaction, {
+        const handled = await handleDirectMessageSlashCommand(interaction, {
           config,
           repository
         });
+        if (!handled) {
+          await interaction.reply({ content: 'Dieser Befehl ist nur in einer privaten Nachricht mit dem Bot verfügbar.', ephemeral: true });
+        }
       } catch (error) {
         logger.error({ err: error, interactionId: interaction.id }, 'slash command processing failed');
         const content = isExpectedUserError(error)
@@ -74,19 +78,48 @@ async function main(): Promise<void> {
       return;
     }
 
-    if (!interaction.isButton()) {
-      if (!interaction.isModalSubmit()) {
-        return;
-      }
-
+    if (interaction.isStringSelectMenu()) {
       try {
-        await handleIntakeModal(interaction, {
+        const handled = await handleTextPartSelect(interaction, {
           config,
           repository,
           attachments
         });
+        if (!handled) {
+          await interaction.reply({ content: 'Diese Auswahl ist nicht mehr gültig.', ephemeral: true });
+        }
       } catch (error) {
-        logger.error({ err: error, interactionId: interaction.id }, 'modal processing failed');
+        logger.error(
+          { err: error, interactionId: interaction.id, customId: interaction.customId },
+          'text selection processing failed'
+        );
+        const content = isExpectedUserError(error)
+          ? error.message
+          : 'Der Textabschnitt konnte gerade nicht geöffnet werden. Bitte versuche es erneut.';
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply(content).catch(() => undefined);
+        } else {
+          await interaction.reply({ content, ephemeral: true }).catch(() => undefined);
+        }
+      }
+      return;
+    }
+
+    if (interaction.isModalSubmit()) {
+      try {
+        const handled = await handleIntakeModal(interaction, {
+          config,
+          repository,
+          attachments
+        });
+        if (!handled) {
+          await interaction.reply({ content: 'Dieses Formular ist nicht mehr gültig.', ephemeral: true });
+        }
+      } catch (error) {
+        logger.error(
+          { err: error, interactionId: interaction.id, customId: interaction.customId },
+          'modal processing failed'
+        );
         const content = isExpectedUserError(error)
           ? error.message
           : 'Das Formular konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
@@ -96,6 +129,10 @@ async function main(): Promise<void> {
           await interaction.reply({ content }).catch(() => undefined);
         }
       }
+      return;
+    }
+
+    if (!interaction.isButton()) {
       return;
     }
 
@@ -117,13 +154,21 @@ async function main(): Promise<void> {
         return;
       }
 
-      await handleModerationButton(interaction as ButtonInteraction, {
+      const handledByModeration = await handleModerationButton(interaction as ButtonInteraction, {
         config,
         repository
       });
+      if (!handledByModeration) {
+        await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
+      }
     } catch (error) {
-      logger.error({ err: error, interactionId: interaction.id }, 'button processing failed');
-      const fallback = 'Die Aktion konnte nicht verarbeitet werden. Bitte versuche es erneut oder informiere die Administration.';
+      logger.error(
+        { err: error, interactionId: interaction.id, customId: interaction.customId },
+        'button processing failed'
+      );
+      const fallback = isExpectedUserError(error)
+        ? error.message
+        : 'Die Aktion konnte gerade nicht ausgeführt werden. Bitte öffne die Übersicht erneut und versuche es noch einmal.';
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(fallback).catch(() => undefined);
       } else {

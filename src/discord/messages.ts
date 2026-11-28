@@ -9,6 +9,12 @@ import {
 import type { SubmissionDetail } from '../domain/submission.js';
 import { createDraftButtonId, createReviewButtonId } from '../utils/interaction-id.js';
 
+const ORANGE = 0xf59e0b;
+const GREEN = 0x22c55e;
+const RED = 0xef4444;
+const textChunkLength = 900;
+const visibleTextChunks = 4;
+
 function clamp(value: string, limit: number): string {
   if (value.length <= limit) {
     return value;
@@ -16,12 +22,44 @@ function clamp(value: string, limit: number): string {
   return value.slice(0, Math.max(0, limit - 1)) + '…';
 }
 
+function textChunks(value: string, maximumChunks = visibleTextChunks): { chunks: string[]; truncated: boolean } {
+  const visibleLimit = textChunkLength * maximumChunks;
+  const truncated = value.length > visibleLimit;
+  const visible = truncated ? value.slice(0, visibleLimit - 1) + '…' : value;
+  const chunks: string[] = [];
+  for (let offset = 0; offset < visible.length; offset += textChunkLength) {
+    chunks.push(visible.slice(offset, offset + textChunkLength));
+  }
+  return { chunks, truncated };
+}
+
+function addReadableTextFields(embed: EmbedBuilder, value: string, maximumChunks = visibleTextChunks): void {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return;
+  }
+
+  const { chunks, truncated } = textChunks(trimmed, maximumChunks);
+  embed.addFields(
+    chunks.map((chunk, index) => ({
+      name: index === 0 ? '📖 Text' : '📖 Text · Fortsetzung ' + (index + 1),
+      value: chunk
+    }))
+  );
+  if (truncated) {
+    embed.addFields({
+      name: '📝 Hinweis',
+      value: 'Dieser Ausschnitt ist gekürzt. Die vollständige Einsendung bleibt sicher gespeichert.'
+    });
+  }
+}
+
 export function submissionText(submission: SubmissionDetail): string {
   const text = submission.parts
     .map((part) => part.content.trim())
     .filter(Boolean)
     .join('\n\n');
-  return text || '*(Diese Einsendung besteht nur aus Dateianhängen.)*';
+  return text || '';
 }
 
 export function moderationComponents(
@@ -71,16 +109,22 @@ export function moderationMessage(
   const body = submissionText(submission);
   const attachmentLabel = submission.attachments.length === 1 ? 'Datei' : 'Dateien';
   const embed = new EmbedBuilder()
-    .setColor(0xf0a500)
-    .setTitle('Neue Einsendung: ' + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription(clamp(body, 3_700))
+    .setColor(ORANGE)
+    .setTitle('🧡 Neue Einsendung · ' + clamp(submission.title ?? 'Ohne Titel', 220))
+    .setDescription('Bitte lies die Einsendung in Ruhe und triff anschließend die Entscheidung.')
     .addFields(
-      { name: 'Referenz', value: submission.reference, inline: true },
-      { name: 'Eingesendet von', value: submission.authorTag + ' (' + submission.authorId + ')', inline: true },
-      { name: 'Anhänge', value: String(submission.attachments.length) + ' ' + attachmentLabel, inline: true }
+      { name: '🔖 Referenz', value: submission.reference, inline: true },
+      { name: '👤 Eingesendet von', value: submission.authorTag + ' (' + submission.authorId + ')', inline: true },
+      { name: '📎 Anhänge', value: String(submission.attachments.length) + ' ' + attachmentLabel, inline: true }
     )
     .setFooter({ text: 'Interne Referenz: ' + submission.id })
     .setTimestamp(submission.createdAt);
+
+  if (body) {
+    addReadableTextFields(embed, body);
+  } else {
+    embed.addFields({ name: '📖 Text', value: 'Diese Einsendung besteht aus Dateianhängen.' });
+  }
 
   return {
     embeds: [embed],
@@ -94,29 +138,41 @@ export function moderationDecisionEmbed(
   decision: 'approved' | 'rejected',
   moderatorTag: string
 ): EmbedBuilder {
-  const color = decision === 'approved' ? 0x2ecc71 : 0xe74c3c;
-  const label = decision === 'approved' ? 'Angenommen' : 'Abgelehnt';
-  return new EmbedBuilder()
-    .setColor(color)
-    .setTitle(label + ': ' + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription(clamp(submissionText(submission), 3_700))
+  const accepted = decision === 'approved';
+  const body = submissionText(submission);
+  const embed = new EmbedBuilder()
+    .setColor(accepted ? GREEN : RED)
+    .setTitle((accepted ? '✅ Angenommen · ' : '❌ Abgelehnt · ') + clamp(submission.title ?? 'Ohne Titel', 220))
+    .setDescription(accepted ? 'Die Veröffentlichung wird zuverlässig im Hintergrund vorbereitet.' : 'Die einsendende Person wird privat benachrichtigt.')
     .addFields(
-      { name: 'Referenz', value: submission.reference, inline: true },
-      { name: 'Entschieden von', value: moderatorTag, inline: true }
+      { name: '🔖 Referenz', value: submission.reference, inline: true },
+      { name: '🛡️ Entschieden von', value: moderatorTag, inline: true }
     )
     .setFooter({ text: 'Interne Referenz: ' + submission.id })
     .setTimestamp();
+
+  if (body) {
+    addReadableTextFields(embed, body);
+  }
+  return embed;
 }
 
 export function publicMessage(submission: SubmissionDetail): MessageCreateOptions {
   const title = clamp(submission.title ?? 'Eine neue Einsendung', 240);
+  const body = submissionText(submission);
   const embed = new EmbedBuilder()
-    .setColor(0x2ecc71)
+    .setColor(GREEN)
     .setTitle('🎄 ' + title)
-    .setAuthor({ name: 'Eingesendet von ' + clamp(submission.authorTag, 120) })
-    .setDescription(clamp(submissionText(submission), 3_800))
+    .setAuthor({ name: '✨ Eingesendet von ' + clamp(submission.authorTag, 120) })
+    .setDescription('Viel Freude beim Lesen!')
     .setFooter({ text: 'Einsendung ' + submission.reference })
     .setTimestamp(submission.createdAt);
+
+  if (body) {
+    addReadableTextFields(embed, body);
+  } else {
+    embed.addFields({ name: '📎 Anhänge', value: 'Diese Einsendung besteht aus Dateianhängen.' });
+  }
 
   return {
     embeds: [embed],
@@ -131,7 +187,7 @@ export function startIntakeComponents(): ActionRowBuilder<ButtonBuilder>[] {
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId('home:start')
-        .setStyle(ButtonStyle.Primary)
+        .setStyle(ButtonStyle.Secondary)
         .setEmoji('🎁')
         .setLabel('Neue Einsendung'),
       new ButtonBuilder()
@@ -166,22 +222,21 @@ function draftButton(
 export function draftDashboard(submission: SubmissionDetail, signingSecret: string): IntakeMessageOptions {
   const textParts = submission.parts.filter((part) => part.content.trim()).length;
   const attachmentLabel = submission.attachments.length === 1 ? 'Datei' : 'Dateien';
-  const textLabel = textParts === 1 ? 'Textnachricht' : 'Textnachrichten';
+  const textLabel = textParts === 1 ? 'Textabschnitt' : 'Textabschnitte';
   const hasMaterial = textParts > 0 || submission.attachments.length > 0;
   const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle('Dein Entwurf')
-    .setDescription(
-      'Du kannst jetzt weitere Texte, Bilder oder PDFs schicken. Wenn alles drin ist, sieh dir die Vorschau an und sende die Einsendung erst danach ab.'
-    )
+    .setColor(ORANGE)
+    .setTitle('🧡 Dein Entwurf')
+    .setDescription('Alles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.')
     .addFields(
-      { name: 'Titel', value: clamp(submission.title ?? 'Ohne Titel', 180) },
+      { name: '✏️ Titel', value: clamp(submission.title ?? 'Ohne Titel', 180) },
       {
-        name: 'Inhalt',
+        name: '📦 Inhalt',
         value: String(textParts) + ' ' + textLabel + ' · ' + submission.attachments.length + ' ' + attachmentLabel
-      }
+      },
+      { name: '✨ Nächster Schritt', value: 'Text ergänzen, Dateien senden oder deinen vorhandenen Text direkt bearbeiten.' }
     )
-    .setFooter({ text: 'Noch nichts wird veröffentlicht, bevor du es bestätigst.' });
+    .setFooter({ text: '💡 Erst die Vorschau prüfen, dann absenden.' });
 
   return {
     embeds: [embed],
@@ -193,13 +248,24 @@ export function draftDashboard(submission: SubmissionDetail, signingSecret: stri
           .setEmoji('✏️')
           .setLabel('Titel ändern'),
         new ButtonBuilder()
-          .setCustomId(draftButton('add', submission, signingSecret))
+          .setCustomId(draftButton('addText', submission, signingSecret))
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('📝')
+          .setLabel('Text ergänzen'),
+        new ButtonBuilder()
+          .setCustomId(draftButton('editText', submission, signingSecret))
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('🖊️')
+          .setLabel('Text bearbeiten')
+          .setDisabled(textParts === 0),
+        new ButtonBuilder()
+          .setCustomId(draftButton('addFiles', submission, signingSecret))
           .setStyle(ButtonStyle.Secondary)
           .setEmoji('📎')
-          .setLabel('Inhalt hinzufügen'),
+          .setLabel('Dateien senden'),
         new ButtonBuilder()
           .setCustomId(draftButton('preview', submission, signingSecret))
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Secondary)
           .setEmoji('👀')
           .setLabel('Vorschau')
           .setDisabled(!hasMaterial)
@@ -209,7 +275,7 @@ export function draftDashboard(submission: SubmissionDetail, signingSecret: stri
           .setCustomId(draftButton('cancel', submission, signingSecret))
           .setStyle(ButtonStyle.Danger)
           .setEmoji('🗑️')
-          .setLabel('Abbrechen')
+          .setLabel('Entwurf verwerfen')
       )
     ],
     allowedMentions: { parse: [] }
@@ -217,14 +283,18 @@ export function draftDashboard(submission: SubmissionDetail, signingSecret: stri
 }
 
 export function draftPreview(submission: SubmissionDetail, signingSecret: string): IntakeMessageOptions {
-  const attachmentNames = submission.attachments.map((attachment) => attachment.safeName).join('\n');
+  const body = submissionText(submission);
+  const attachmentNames = submission.attachments.map((attachment) => '• ' + attachment.safeName).join('\n');
   const embed = new EmbedBuilder()
-    .setColor(0xf0a500)
-    .setTitle('Vorschau: ' + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription(clamp(submissionText(submission), 3_500))
-    .setFooter({ text: 'Prüfe alles in Ruhe. Erst mit „Jetzt einsenden“ geht es an das Team.' });
+    .setColor(ORANGE)
+    .setTitle('👀 Vorschau · ' + clamp(submission.title ?? 'Ohne Titel', 220))
+    .setDescription('So sieht die Einsendung für das Team aus. Du kannst jederzeit zurückgehen und etwas ändern.')
+    .setFooter({ text: '📨 Erst mit „Jetzt einsenden“ geht die Einsendung an das Team.' });
+  if (body) {
+    addReadableTextFields(embed, body);
+  }
   if (attachmentNames) {
-    embed.addFields({ name: 'Anhänge', value: clamp(attachmentNames, 900) });
+    embed.addFields({ name: '📎 Anhänge', value: clamp(attachmentNames, 900) });
   }
 
   return {
@@ -245,7 +315,7 @@ export function draftPreview(submission: SubmissionDetail, signingSecret: string
           .setCustomId(draftButton('cancel', submission, signingSecret))
           .setStyle(ButtonStyle.Danger)
           .setEmoji('🗑️')
-          .setLabel('Abbrechen')
+          .setLabel('Entwurf verwerfen')
       )
     ],
     allowedMentions: { parse: [] }

@@ -335,6 +335,56 @@ export class SubmissionRepository {
     });
   }
 
+  async listEditableTextParts(submissionId: string, authorId: string): Promise<SubmissionPart[]> {
+    const result = await this.database.pool.query<PartRow>(
+      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.submission_id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> '' ORDER BY parts.ordinal",
+      [submissionId, authorId]
+    );
+    return result.rows.map(partFromRow);
+  }
+
+  async getEditableTextPart(authorId: string, partId: string): Promise<SubmissionPart | null> {
+    const result = await this.database.pool.query<PartRow>(
+      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> ''",
+      [partId, authorId]
+    );
+    return result.rowCount === 1 ? partFromRow(result.rows[0]!) : null;
+  }
+
+  async updateTextPart(
+    authorId: string,
+    partId: string,
+    content: string,
+    maxCharacters: number
+  ): Promise<void> {
+    await this.database.transaction(async (client) => {
+      const partResult = await client.query<PartRow>(
+        "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' FOR UPDATE OF parts, submissions",
+        [partId, authorId]
+      );
+      if (partResult.rowCount !== 1) {
+        throw new ConflictError('Dieser Textabschnitt kann nicht mehr bearbeitet werden.');
+      }
+
+      const part = partResult.rows[0]!;
+      const totalResult = await client.query<{ total: string }>(
+        "SELECT COALESCE(SUM(char_length(content)), 0)::text AS total FROM submission_parts WHERE submission_id = $1",
+        [part.submission_id]
+      );
+      const newTotal = Number(totalResult.rows[0]?.total ?? 0) - part.content.length + content.length;
+      if (newTotal > maxCharacters) {
+        throw new UserFacingError('Die Einsendung wäre damit zu lang. Bitte kürze den Text etwas.');
+      }
+
+      await client.query('UPDATE submission_parts SET content = $1 WHERE id = $2', [content, part.id]);
+      await client.query('UPDATE submissions SET updated_at = NOW() WHERE id = $1', [part.submission_id]);
+      await this.audit(client, part.submission_id, 'USER', authorId, 'TEXT_PART_UPDATED', {
+        partId: part.id,
+        characters: content.length
+      });
+    });
+  }
+
   async cancelDraft(submissionId: string, authorId: string): Promise<boolean> {
     const result = await this.database.pool.query(
       "UPDATE submissions SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1 AND author_id = $2 AND status = 'DRAFT'",

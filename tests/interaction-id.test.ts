@@ -5,9 +5,13 @@ import {
   createReviewButtonId,
   createDraftButtonId,
   createIntakeModalId,
+  createTextEditModalId,
+  createTextSelectId,
   parseDraftButtonId,
   parseHistoryButtonId,
   parseIntakeModalId,
+  parseTextEditModalId,
+  parseTextSelectId,
   parseReviewButtonId
 } from '../src/utils/interaction-id.js';
 
@@ -85,5 +89,33 @@ describe('review button signatures', () => {
       authorId: '123456789',
       submissionId: null
     });
+  });
+
+  it('binds text editing controls to the author and protects them from tampering', () => {
+    const select = createTextSelectId(
+      {
+        authorId: '123456789',
+        submissionId: '9b51dc8e-d49f-4c8d-b817-e8497dd2dfe4'
+      },
+      secret
+    );
+    const modal = createTextEditModalId(
+      {
+        authorId: '123456789',
+        partId: 'e5ef87c6-4b07-40cf-8b01-2c580d93fd6a'
+      },
+      secret
+    );
+
+    expect(parseTextSelectId(select, secret)).toEqual({
+      authorId: '123456789',
+      submissionId: '9b51dc8e-d49f-4c8d-b817-e8497dd2dfe4'
+    });
+    expect(parseTextEditModalId(modal, secret)).toEqual({
+      authorId: '123456789',
+      partId: 'e5ef87c6-4b07-40cf-8b01-2c580d93fd6a'
+    });
+    expect(parseTextSelectId(select.replace('123456789', '987654321'), secret)).toBeNull();
+    expect(parseTextEditModalId(modal.replace('text-edit', 'text-select'), secret)).toBeNull();
   });
 });

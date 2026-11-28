@@ -13,7 +13,16 @@ export interface HistoryButtonPayload {
   page: number;
 }
 
-export type DraftAction = 'add' | 'preview' | 'back' | 'submit' | 'cancel' | 'rename';
+export type DraftAction =
+  | 'add'
+  | 'addText'
+  | 'addFiles'
+  | 'editText'
+  | 'preview'
+  | 'back'
+  | 'submit'
+  | 'cancel'
+  | 'rename';
 
 export interface DraftButtonPayload {
   action: DraftAction;
@@ -22,9 +31,19 @@ export interface DraftButtonPayload {
 }
 
 export interface IntakeModalPayload {
-  action: 'create' | 'rename';
+  action: 'create' | 'rename' | 'addText';
   authorId: string;
   submissionId: string | null;
+}
+
+export interface TextSelectPayload {
+  authorId: string;
+  submissionId: string;
+}
+
+export interface TextEditModalPayload {
+  authorId: string;
+  partId: string;
 }
 
 function signature(body: string, secret: string): string {
@@ -112,7 +131,7 @@ export function parseDraftButtonId(customId: string, secret: string): DraftButto
   const submissionId = parts[3];
   const suppliedSignature = parts[4];
   if (
-    !['add', 'preview', 'back', 'submit', 'cancel', 'rename'].includes(action ?? '') ||
+    !['add', 'addText', 'addFiles', 'editText', 'preview', 'back', 'submit', 'cancel', 'rename'].includes(action ?? '') ||
     !authorId ||
     !/^\d+$/.test(authorId) ||
     !submissionId ||
@@ -151,7 +170,7 @@ export function parseIntakeModalId(customId: string, secret: string): IntakeModa
   const rawSubmissionId = parts[3];
   const suppliedSignature = parts[4];
   if (
-    (action !== 'create' && action !== 'rename') ||
+    (action !== 'create' && action !== 'rename' && action !== 'addText') ||
     !authorId ||
     !/^\d+$/.test(authorId) ||
     !rawSubmissionId ||
@@ -171,7 +190,7 @@ export function parseIntakeModalId(customId: string, secret: string): IntakeModa
   if (action === 'create' && submissionId !== null) {
     return null;
   }
-  if (action === 'rename' && submissionId === null) {
+  if ((action === 'rename' || action === 'addText') && submissionId === null) {
     return null;
   }
 
@@ -180,4 +199,60 @@ export function parseIntakeModalId(customId: string, secret: string): IntakeModa
     authorId,
     submissionId
   };
+}
+
+export function createTextSelectId(payload: TextSelectPayload, secret: string): string {
+  const body = ['text-select', payload.authorId, payload.submissionId].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseTextSelectId(customId: string, secret: string): TextSelectPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 4 || parts[0] !== 'text-select') {
+    return null;
+  }
+
+  const authorId = parts[1];
+  const submissionId = parts[2];
+  const suppliedSignature = parts[3];
+  if (!authorId || !/^\d+$/.test(authorId) || !submissionId || !suppliedSignature) {
+    return null;
+  }
+
+  const body = ['text-select', authorId, submissionId].join(':');
+  const expected = Buffer.from(signature(body, secret));
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  return { authorId, submissionId };
+}
+
+export function createTextEditModalId(payload: TextEditModalPayload, secret: string): string {
+  const body = ['text-edit', payload.authorId, payload.partId].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseTextEditModalId(customId: string, secret: string): TextEditModalPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 4 || parts[0] !== 'text-edit') {
+    return null;
+  }
+
+  const authorId = parts[1];
+  const partId = parts[2];
+  const suppliedSignature = parts[3];
+  if (!authorId || !/^\d+$/.test(authorId) || !partId || !suppliedSignature) {
+    return null;
+  }
+
+  const body = ['text-edit', authorId, partId].join(':');
+  const expected = Buffer.from(signature(body, secret));
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  return { authorId, partId };
 }

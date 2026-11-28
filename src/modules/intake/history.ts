@@ -39,15 +39,15 @@ function parseCommand(text: string): DirectCommand {
 
 function statusLabel(status: SubmissionStatus): string {
   const labels: Record<SubmissionStatus, string> = {
-    DRAFT: 'Entwurf',
-    IN_REVIEW: 'In Prüfung',
-    APPROVED: 'Angenommen – Veröffentlichung geplant',
-    REJECTED: 'Abgelehnt',
-    PUBLISHING: 'Angenommen – wird veröffentlicht',
-    PUBLISHED: 'Veröffentlicht',
-    PUBLISH_FAILED: 'Angenommen – Veröffentlichung wird geprüft',
-    CANCELLED: 'Abgebrochen',
-    EXPIRED: 'Entwurf abgelaufen'
+    DRAFT: '📝 Entwurf',
+    IN_REVIEW: '🕐 In Prüfung',
+    APPROVED: '✅ Angenommen – Veröffentlichung geplant',
+    REJECTED: '❌ Abgelehnt',
+    PUBLISHING: '📨 Angenommen – wird veröffentlicht',
+    PUBLISHED: '🎄 Veröffentlicht',
+    PUBLISH_FAILED: '⚠️ Angenommen – Veröffentlichung wird geprüft',
+    CANCELLED: '🗑️ Abgebrochen',
+    EXPIRED: '⌛ Entwurf abgelaufen'
   };
   return labels[status];
 }
@@ -82,13 +82,15 @@ function historyComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: previousPage }, secret))
+        .setEmoji('←')
         .setLabel('Zurück')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(currentPage <= 1),
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: nextPage }, secret))
+        .setEmoji('→')
         .setLabel('Weiter')
-        .setStyle(ButtonStyle.Primary)
+        .setStyle(ButtonStyle.Secondary)
         .setDisabled(currentPage >= totalPages)
     )
   ];
@@ -107,17 +109,17 @@ export function historyMessage(
     return {
       embeds: [
         new EmbedBuilder()
-          .setColor(0x5865f2)
-          .setTitle('Deine Einsendungen')
-          .setDescription('Du hast bisher noch keine Einsendungen erstellt.')
+          .setColor(0xf59e0b)
+          .setTitle('📚 Deine Einsendungen')
+          .setDescription('Du hast bisher noch keine Einsendungen erstellt. Mit „Neue Einsendung“ geht es los.')
       ],
       allowedMentions: { parse: [] }
     };
   }
 
   const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle('Deine Einsendungen')
+    .setColor(0xf59e0b)
+    .setTitle('📚 Deine Einsendungen')
     .setDescription(history.items.map(historyLine).join('\n\n'))
     .setFooter({ text: 'Seite ' + page + ' von ' + totalPages + ' · ' + history.total + ' Einsendungen' });
 
@@ -132,14 +134,14 @@ export function helpMessage(): CommonMessageOptions {
   return {
     embeds: [
       new EmbedBuilder()
-        .setColor(0x5865f2)
-        .setTitle('Hilfe für Einsendungen')
+        .setColor(0xf59e0b)
+        .setTitle('✨ Hilfe für Einsendungen')
         .setDescription(
           [
-            '**!start** oder **/start** — eine neue Einsendung beginnen',
-            '**!einsendungen** oder **/einsendungen** — deine Einsendungen und ihren Status ansehen',
-            '**!hilfe** oder **/help** — diese Übersicht anzeigen',
-            '**!abbrechen** — deinen aktuellen Entwurf löschen'
+            '🎁 **Neue Einsendung** — direkt per Button beginnen',
+            '📚 **!einsendungen** oder **/einsendungen** — Status und Übersicht ansehen',
+            '❔ **!hilfe** oder **/help** — diese Übersicht anzeigen',
+            '🗑️ **!abbrechen** — deinen aktuellen Entwurf verwerfen'
           ].join('\n')
         )
         .setFooter({ text: 'Sende Inhalte und erlaubte Dateien erst nach dem Titel.' })
@@ -201,8 +203,6 @@ export async function handleHistoryButton(
       ? first
       : await dependencies.repository.listForAuthor(interaction.user.id, page, historyPageSize);
 
-  await interaction.message.edit(
-    historyMessage(interaction.user.id, page, history, dependencies.config.interactionSigningSecret)
-  );
+  await interaction.editReply(historyMessage(interaction.user.id, page, history, dependencies.config.interactionSigningSecret));
   return true;
 }
