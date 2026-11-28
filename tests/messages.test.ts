@@ -1,7 +1,8 @@
 import { ButtonStyle } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 
-import { draftDashboard, draftPreview, moderationMessage, publicMessage } from '../src/discord/messages.js';
+import { draftDashboard, draftPreview, intakeHomeMessage, moderationMessage, publicMessage } from '../src/discord/messages.js';
+import { helpMessage, historyMessage } from '../src/modules/intake/history.js';
 import type { SubmissionDetail } from '../src/domain/submission.js';
 
 const submission: SubmissionDetail = {
@@ -58,6 +59,17 @@ describe('Discord message presentation', () => {
       expect([0xf59e0b, 0x22c55e, 0xef4444]).toContain(embed.color);
       expect(embed.fields?.every((field) => field.value.length <= 1_024)).toBe(true);
       expect(embed.fields?.some((field) => field.name.startsWith('📖 Text'))).toBe(true);
+    }
+  });
+
+  it('keeps every home, help and history screen actionable from the same panel', () => {
+    const history = historyMessage('987654321', 1, { items: [], total: 0 }, secret);
+    const screens = [intakeHomeMessage('Willkommen'), helpMessage(), history];
+
+    for (const screen of screens) {
+      expect(screen.embeds).toHaveLength(1);
+      expect(screen.embeds![0]!.toJSON().color).toBe(0xf59e0b);
+      expect(screen.components!.flatMap((row) => row.toJSON().components).some((button) => button.label === 'Neue Einsendung')).toBe(true);
     }
   });
 });

@@ -41,5 +41,12 @@ export const migrations: Migration[] = [
       'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
       "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT'));"
     ].join('\n')
+  },
+  {
+    id: '004_direct_message_panels',
+    sql: [
+      'CREATE TABLE direct_message_panels (author_id TEXT PRIMARY KEY, message_id TEXT NOT NULL, submission_id UUID REFERENCES submissions(id) ON DELETE SET NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());',
+      'CREATE UNIQUE INDEX direct_message_panels_submission_idx ON direct_message_panels (submission_id) WHERE submission_id IS NOT NULL;'
+    ].join('\n')
   }
 ];

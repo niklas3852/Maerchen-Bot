@@ -11,7 +11,9 @@ import {
 import type { AppConfig } from '../../config/env.js';
 import type { SubmissionHistoryPage, SubmissionRepository } from '../../db/repository.js';
 import type { Submission, SubmissionStatus } from '../../domain/submission.js';
+import { startIntakeComponents } from '../../discord/messages.js';
 import { createHistoryButtonId, parseHistoryButtonId } from '../../utils/interaction-id.js';
+import { renderDirectMessagePanel } from './direct-message-panel.js';
 
 export const historyPageSize = 8;
 
@@ -111,6 +113,7 @@ export function historyMessage(
           .setTitle('📚 Deine Einsendungen')
           .setDescription('Du hast bisher noch keine Einsendungen erstellt. Mit „Neue Einsendung“ geht es los.')
       ],
+      components: startIntakeComponents(),
       allowedMentions: { parse: [] }
     };
   }
@@ -123,7 +126,7 @@ export function historyMessage(
 
   return {
     embeds: [embed],
-    components: historyComponents(authorId, page, totalPages, secret),
+    components: [...historyComponents(authorId, page, totalPages, secret), ...startIntakeComponents()],
     allowedMentions: { parse: [] }
   };
 }
@@ -144,6 +147,7 @@ export function helpMessage(): CommonMessageOptions {
         )
         .setFooter({ text: 'Sende Inhalte und erlaubte Dateien erst nach dem Titel.' })
     ],
+    components: startIntakeComponents(),
     allowedMentions: { parse: [] }
   };
 }
@@ -158,18 +162,26 @@ export async function handleDirectCommand(
 
   const command = parseCommand(message.content);
   if (command === 'help') {
-    await message.reply({
-      ...helpMessage(),
-      allowedMentions: { parse: [], repliedUser: false }
-    });
+    const draft = await dependencies.repository.getOpenDraft(message.author.id);
+    await renderDirectMessagePanel(
+      message.channel,
+      message.author.id,
+      draft?.id ?? null,
+      helpMessage(),
+      dependencies.repository
+    );
     return true;
   }
   if (command === 'history') {
     const history = await dependencies.repository.listForAuthor(message.author.id, 1, historyPageSize);
-    await message.reply({
-      ...historyMessage(message.author.id, 1, history, dependencies.config.interactionSigningSecret),
-      allowedMentions: { parse: [], repliedUser: false }
-    });
+    const draft = await dependencies.repository.getOpenDraft(message.author.id);
+    await renderDirectMessagePanel(
+      message.channel,
+      message.author.id,
+      draft?.id ?? null,
+      historyMessage(message.author.id, 1, history, dependencies.config.interactionSigningSecret),
+      dependencies.repository
+    );
     return true;
   }
   return false;

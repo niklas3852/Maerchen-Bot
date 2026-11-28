@@ -1,5 +1,6 @@
 import {
   ActionRowBuilder,
+  EmbedBuilder,
   ModalBuilder,
   StringSelectMenuBuilder,
   TextInputBuilder,
@@ -14,7 +15,7 @@ import type { AppConfig } from '../../config/env.js';
 import { ConflictError, UserFacingError } from '../../domain/errors.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import type { NewAttachment, SubmissionRepository } from '../../db/repository.js';
-import { draftDashboard, draftPreview, startIntakeComponents } from '../../discord/messages.js';
+import { draftDashboard, draftPreview, intakeHomeMessage } from '../../discord/messages.js';
 import type { AttachmentService } from '../../services/attachment-service.js';
 import {
   createIntakeModalId,
@@ -25,6 +26,7 @@ import {
   parseTextEditModalId,
   parseTextSelectId
 } from '../../utils/interaction-id.js';
+import { clearDirectMessagePanel, renderDirectMessagePanel } from './direct-message-panel.js';
 import { handleDirectCommand, helpMessage, historyMessage, historyPageSize } from './history.js';
 
 export interface IntakeDependencies {
@@ -150,12 +152,64 @@ async function detailOrThrow(repository: SubmissionRepository, submissionId: str
   return detail;
 }
 
-async function replyWithDashboard(message: Message, submissionId: string, dependencies: IntakeDependencies): Promise<void> {
+async function replyWithDashboard(
+  message: Message,
+  submissionId: string,
+  dependencies: IntakeDependencies,
+  notice?: string
+): Promise<void> {
   const detail = await detailOrThrow(dependencies.repository, submissionId);
-  await message.reply({
-    ...draftDashboard(detail, dependencies.config.interactionSigningSecret),
-    allowedMentions: { parse: [], repliedUser: false }
-  });
+  await renderDirectMessagePanel(
+    message.channel,
+    message.author.id,
+    submissionId,
+    draftDashboard(detail, dependencies.config.interactionSigningSecret, notice),
+    dependencies.repository
+  );
+}
+
+async function showHomePanel(message: Message, content: string, dependencies: IntakeDependencies): Promise<void> {
+  await renderDirectMessagePanel(
+    message.channel,
+    message.author.id,
+    null,
+    intakeHomeMessage(content),
+    dependencies.repository
+  );
+}
+
+/** Keeps recoverable validation failures on the one persistent DM panel as well. */
+export async function renderDirectMessageError(
+  message: Message,
+  content: string,
+  dependencies: IntakeDependencies
+): Promise<void> {
+  const draft = await dependencies.repository.getOpenDraft(message.author.id);
+  if (draft) {
+    await replyWithDashboard(message, draft.id, dependencies, '⚠️ ' + content);
+    return;
+  }
+  await showHomePanel(message, '⚠️ ' + content, dependencies);
+}
+
+async function refreshDraftPanelAfterModal(
+  interaction: ModalSubmitInteraction,
+  submissionId: string,
+  dependencies: IntakeDependencies,
+  notice?: string
+): Promise<void> {
+  if (!interaction.channel) {
+    throw new ConflictError('Der private Chat konnte nicht mehr gefunden werden.');
+  }
+  const detail = await detailOrThrow(dependencies.repository, submissionId);
+  await renderDirectMessagePanel(
+    interaction.channel,
+    interaction.user.id,
+    submissionId,
+    draftDashboard(detail, dependencies.config.interactionSigningSecret, notice),
+    dependencies.repository
+  );
+  await interaction.deleteReply();
 }
 
 export async function handleDirectMessage(message: Message, dependencies: IntakeDependencies): Promise<void> {
@@ -175,45 +229,37 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   const text = message.content.trim();
   const draft = await dependencies.repository.getOpenDraft(message.author.id);
   if (!draft) {
-    await message.reply({
-      content: isStartCommand(text) ? 'Klicke auf „Neue Einsendung“, dann trägst du Titel und auf Wunsch den ersten Text direkt ein.' : welcomeText(),
-      components: startIntakeComponents(),
-      allowedMentions: { repliedUser: false }
-    });
+    await showHomePanel(
+      message,
+      isStartCommand(text) ? 'Klicke auf „Neue Einsendung“, dann trägst du Titel und auf Wunsch den ersten Text direkt ein.' : welcomeText(),
+      dependencies
+    );
     return;
   }
 
   if (isCancelCommand(text)) {
     await dependencies.repository.cancelDraft(draft.id, message.author.id);
-    await message.reply({
-      content: 'Dein Entwurf wird nicht an das Team geschickt. Seine gespeicherten Inhalte werden jetzt sicher entfernt.',
-      allowedMentions: { repliedUser: false }
-    });
+    await clearDirectMessagePanel(message.channel, message.author.id, dependencies.repository);
     return;
   }
 
   if (draft.draftStage === 'TITLE') {
     if (!titleIsValid(text)) {
-      await message.reply({
-        content: 'Für diesen älteren Entwurf brauche ich noch einen Titel mit höchstens 180 Zeichen.',
-        allowedMentions: { repliedUser: false }
-      });
+      await replyWithDashboard(
+        message,
+        draft.id,
+        dependencies,
+        '⚠️ Für diesen älteren Entwurf brauche ich noch einen Titel mit höchstens 180 Zeichen.'
+      );
       return;
     }
     await dependencies.repository.setTitle(draft.id, message.author.id, text);
-    await message.reply({
-      content: 'Der Titel ist gespeichert. Schick jetzt Text, Bilder oder PDFs – du kannst mehrere Nachrichten senden.',
-      allowedMentions: { repliedUser: false }
-    });
+    await replyWithDashboard(message, draft.id, dependencies);
     return;
   }
 
   if (draft.draftStage !== 'CONTENT') {
-    await message.reply({
-      content: 'Diese Einsendung ist bereits unterwegs. Über „Meine Einsendungen“ siehst du jederzeit den aktuellen Stand.',
-      components: startIntakeComponents(),
-      allowedMentions: { repliedUser: false }
-    });
+    await showHomePanel(message, 'Diese Einsendung ist bereits unterwegs. Über „Meine Einsendungen“ siehst du jederzeit den aktuellen Stand.', dependencies);
     return;
   }
 
@@ -223,10 +269,12 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   }
 
   if (message.attachments.size > dependencies.config.maxFilesPerSubmission) {
-    await message.reply({
-      content: 'In einer Einsendung sind höchstens ' + dependencies.config.maxFilesPerSubmission + ' Dateien möglich.',
-      allowedMentions: { repliedUser: false }
-    });
+    await replyWithDashboard(
+      message,
+      draft.id,
+      dependencies,
+      '⚠️ In einer Einsendung sind höchstens ' + dependencies.config.maxFilesPerSubmission + ' Dateien möglich.'
+    );
     return;
   }
   if (!text && message.attachments.size === 0) {
@@ -276,11 +324,12 @@ export async function handleIntakeButton(
 
   if (interaction.customId.startsWith('home:')) {
     if (interaction.customId === 'home:help') {
-      await interaction.reply(helpMessage());
+      await interaction.deferUpdate();
+      await interaction.editReply(helpMessage());
       return true;
     }
     if (interaction.customId === 'home:history') {
-      await interaction.deferReply();
+      await interaction.deferUpdate();
       const history = await dependencies.repository.listForAuthor(interaction.user.id, 1, historyPageSize);
       await interaction.editReply(
         historyMessage(interaction.user.id, 1, history, dependencies.config.interactionSigningSecret)
@@ -288,7 +337,18 @@ export async function handleIntakeButton(
       return true;
     }
     if (interaction.customId === 'home:start') {
-      await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
+      const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
+      if (draft) {
+        await interaction.deferUpdate();
+        await interaction.editReply(
+          draftDashboard(
+            await detailOrThrow(dependencies.repository, draft.id),
+            dependencies.config.interactionSigningSecret
+          )
+        );
+      } else {
+        await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
+      }
       return true;
     }
     await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
@@ -316,26 +376,44 @@ export async function handleIntakeButton(
     return true;
   }
   if (payload.action === 'addFiles') {
-    await interaction.reply({
-      content: '📎 Schick jetzt Bilder oder PDFs einfach als normale Nachricht hier in den Chat. Sie werden sicher zu diesem Entwurf hinzugefügt.',
-      ephemeral: true
-    });
+    await interaction.deferUpdate();
+    const detail = await detailOrThrow(dependencies.repository, payload.submissionId);
+    await interaction.editReply(
+      draftDashboard(
+        detail,
+        dependencies.config.interactionSigningSecret,
+        '📎 Schick Bilder oder PDFs jetzt einfach als normale Nachricht hier in den Chat.'
+      )
+    );
     return true;
   }
   if (payload.action === 'editText') {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferUpdate();
     const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
     if (!draft || draft.id !== payload.submissionId) {
-      await interaction.editReply('Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.');
+      await interaction.editReply({
+        content: 'Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.',
+        embeds: [],
+        components: []
+      });
       return true;
     }
     const parts = await dependencies.repository.listEditableTextParts(draft.id, interaction.user.id);
     if (parts.length === 0) {
-      await interaction.editReply('Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.');
+      await interaction.editReply({
+        content: 'Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.',
+        embeds: [],
+        components: []
+      });
       return true;
     }
     await interaction.editReply({
-      content: '🖊️ Welchen Textabschnitt möchtest du bearbeiten?',
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xf59e0b)
+          .setTitle('🖊️ Text bearbeiten')
+          .setDescription('Wähle den Abschnitt aus, den du ändern möchtest.')
+      ],
       components: [
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
           new StringSelectMenuBuilder()
@@ -378,22 +456,23 @@ export async function handleIntakeButton(
   }
   if (payload.action === 'cancel') {
     await dependencies.repository.cancelDraft(draft.id, interaction.user.id);
-    await interaction.editReply({
-      content: 'Dein Entwurf wird nicht an das Team geschickt. Seine gespeicherten Inhalte werden jetzt sicher entfernt.',
-      embeds: [],
-      components: []
-    });
+    if (interaction.channel) {
+      await clearDirectMessagePanel(interaction.channel, interaction.user.id, dependencies.repository);
+    } else {
+      await dependencies.repository.clearDirectMessagePanel(interaction.user.id);
+    }
+    await interaction.message.delete().catch(() => undefined);
     return true;
   }
 
   if (payload.action === 'submit') {
-    const submitted = await dependencies.repository.submitDraft(draft.id, interaction.user.id);
-    await interaction.editReply({
-      content:
-        '📨 Deine Einsendung ' + submitted.reference + ' ist jetzt sicher beim Team. Du bekommst hier Bescheid, sobald es eine Entscheidung gibt.',
-      embeds: [],
-      components: []
-    });
+    await dependencies.repository.submitDraft(draft.id, interaction.user.id);
+    if (interaction.channel) {
+      await clearDirectMessagePanel(interaction.channel, interaction.user.id, dependencies.repository);
+    } else {
+      await dependencies.repository.clearDirectMessagePanel(interaction.user.id);
+    }
+    await interaction.message.delete().catch(() => undefined);
     return true;
   }
 
@@ -471,12 +550,7 @@ export async function handleIntakeModal(
       content,
       dependencies.config.maxSubmissionCharacters
     );
-    await interaction.editReply(
-      draftDashboard(
-        await detailOrThrow(dependencies.repository, part.submissionId),
-        dependencies.config.interactionSigningSecret
-      )
-    );
+    await refreshDraftPanelAfterModal(interaction, part.submissionId, dependencies);
     return true;
   }
 
@@ -501,12 +575,7 @@ export async function handleIntakeModal(
       dependencies.config.maxSubmissionCharacters,
       dependencies.config.maxFilesPerSubmission
     );
-    await interaction.editReply(
-      draftDashboard(
-        await detailOrThrow(dependencies.repository, payload.submissionId!),
-        dependencies.config.interactionSigningSecret
-      )
-    );
+    await refreshDraftPanelAfterModal(interaction, payload.submissionId!, dependencies);
     return true;
   }
 
@@ -518,8 +587,7 @@ export async function handleIntakeModal(
 
   if (payload.action === 'rename') {
     await dependencies.repository.renameDraft(payload.submissionId!, interaction.user.id, title);
-    const detail = await detailOrThrow(dependencies.repository, payload.submissionId!);
-    await interaction.editReply(draftDashboard(detail, dependencies.config.interactionSigningSecret));
+    await refreshDraftPanelAfterModal(interaction, payload.submissionId!, dependencies);
     return true;
   }
 
@@ -534,14 +602,11 @@ export async function handleIntakeModal(
     dailyLimit: dependencies.config.maxSubmissionsPerDay,
     maxCharacters: dependencies.config.maxSubmissionCharacters
   });
-  const dashboard = draftDashboard(
-    await detailOrThrow(dependencies.repository, result.submission.id),
-    dependencies.config.interactionSigningSecret
-  );
-  await interaction.editReply(
-    result.kind === 'existing'
-      ? { ...dashboard, content: '📝 Du hast bereits einen offenen Entwurf. Hier kannst du ihn direkt weiter bearbeiten.' }
-      : dashboard
+  await refreshDraftPanelAfterModal(
+    interaction,
+    result.submission.id,
+    dependencies,
+    result.kind === 'existing' ? 'ℹ️ Du hast bereits einen offenen Entwurf. Hier kannst du ihn direkt weiter bearbeiten.' : undefined
   );
   return true;
 }

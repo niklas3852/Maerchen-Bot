@@ -9,6 +9,7 @@ import {
   handleIntakeModal,
   handleDirectMessage,
   handleTextPartSelect,
+  renderDirectMessageError,
   isExpectedUserError
 } from './modules/intake/dm-handler.js';
 import { handleHistoryButton } from './modules/intake/history.js';
@@ -51,7 +52,11 @@ async function main(): Promise<void> {
       const content = isExpectedUserError(error)
         ? error.message
         : 'Deine Nachricht konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
-      await message.reply({ content, allowedMentions: { repliedUser: false } }).catch(() => undefined);
+      await renderDirectMessageError(message, content, {
+        config,
+        repository,
+        attachments
+      }).catch(() => undefined);
     }
   });
 

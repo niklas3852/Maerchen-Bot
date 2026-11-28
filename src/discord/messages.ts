@@ -204,6 +204,21 @@ export function startIntakeComponents(): ActionRowBuilder<ButtonBuilder>[] {
   ];
 }
 
+/** The single persistent control panel used in a user's direct-message thread. */
+export function intakeHomeMessage(message: string): IntakeMessageOptions {
+  return {
+    embeds: [
+      new EmbedBuilder()
+        .setColor(ORANGE)
+        .setTitle('📮 Einsendungen ins Märchenland')
+        .setDescription(message)
+        .setFooter({ text: 'Eine Einsendung bleibt privat, bis du sie selbst absendest.' })
+    ],
+    components: startIntakeComponents(),
+    allowedMentions: { parse: [] }
+  };
+}
+
 function draftButton(
   action: Parameters<typeof createDraftButtonId>[0]['action'],
   submission: SubmissionDetail,
@@ -219,7 +234,11 @@ function draftButton(
   );
 }
 
-export function draftDashboard(submission: SubmissionDetail, signingSecret: string): IntakeMessageOptions {
+export function draftDashboard(
+  submission: SubmissionDetail,
+  signingSecret: string,
+  notice?: string
+): IntakeMessageOptions {
   const textParts = submission.parts.filter((part) => part.content.trim()).length;
   const attachmentLabel = submission.attachments.length === 1 ? 'Datei' : 'Dateien';
   const textLabel = textParts === 1 ? 'Textabschnitt' : 'Textabschnitte';
@@ -227,7 +246,11 @@ export function draftDashboard(submission: SubmissionDetail, signingSecret: stri
   const embed = new EmbedBuilder()
     .setColor(ORANGE)
     .setTitle('🧡 Dein Entwurf')
-    .setDescription('Alles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.')
+    .setDescription(
+      notice
+        ? notice + '\n\nAlles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.'
+        : 'Alles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.'
+    )
     .addFields(
       { name: '✏️ Titel', value: clamp(submission.title ?? 'Ohne Titel', 180) },
       {

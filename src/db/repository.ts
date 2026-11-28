@@ -82,6 +82,12 @@ export interface SubmissionHistoryPage {
   total: number;
 }
 
+export interface DirectMessagePanel {
+  authorId: string;
+  messageId: string;
+  submissionId: string | null;
+}
+
 export type DraftStartResult =
   | { kind: 'created'; submission: Submission }
   | { kind: 'existing'; submission: Submission };
@@ -292,6 +298,65 @@ export class SubmissionRepository {
       [submissionId, authorId]
     );
     return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
+  }
+
+  async getDirectMessagePanel(authorId: string): Promise<DirectMessagePanel | null> {
+    const result = await this.database.pool.query<{
+      author_id: string;
+      message_id: string;
+      submission_id: string | null;
+    }>(
+      'SELECT author_id, message_id, submission_id FROM direct_message_panels WHERE author_id = $1',
+      [authorId]
+    );
+    if (result.rowCount !== 1) {
+      return null;
+    }
+    const row = result.rows[0]!;
+    return { authorId: row.author_id, messageId: row.message_id, submissionId: row.submission_id };
+  }
+
+  async recordDirectMessagePanel(input: {
+    authorId: string;
+    messageId: string;
+    submissionId: string | null;
+  }): Promise<DirectMessagePanel | null> {
+    return this.database.transaction(async (client) => {
+      // The lock covers the select/upsert pair even if the bot is scaled to several replicas.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 2))', [input.authorId]);
+      const previous = await client.query<{
+        author_id: string;
+        message_id: string;
+        submission_id: string | null;
+      }>('SELECT author_id, message_id, submission_id FROM direct_message_panels WHERE author_id = $1 FOR UPDATE', [input.authorId]);
+      await client.query(
+        'INSERT INTO direct_message_panels (author_id, message_id, submission_id) VALUES ($1, $2, $3) ON CONFLICT (author_id) DO UPDATE SET message_id = EXCLUDED.message_id, submission_id = EXCLUDED.submission_id, updated_at = NOW()',
+        [input.authorId, input.messageId, input.submissionId]
+      );
+      const row = previous.rows[0];
+      return row
+        ? { authorId: row.author_id, messageId: row.message_id, submissionId: row.submission_id }
+        : null;
+    });
+  }
+
+  async clearDirectMessagePanel(authorId: string): Promise<DirectMessagePanel | null> {
+    return this.database.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 2))', [authorId]);
+      const result = await client.query<{
+        author_id: string;
+        message_id: string;
+        submission_id: string | null;
+      }>(
+        'DELETE FROM direct_message_panels WHERE author_id = $1 RETURNING author_id, message_id, submission_id',
+        [authorId]
+      );
+      if (result.rowCount !== 1) {
+        return null;
+      }
+      const row = result.rows[0]!;
+      return { authorId: row.author_id, messageId: row.message_id, submissionId: row.submission_id };
+    });
   }
 
   async enforceDirectMessageRate(authorId: string, maximumPerMinute: number): Promise<void> {
