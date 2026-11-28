@@ -1,313 +1,343 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ApiError, newIdempotencyKey, PortalApi } from './api/client';
+import {
+  formatDate,
+  formatFileSize,
+  matchesFilter,
+  presentationFor,
+  timelineFor,
+  validationErrors,
+  type Attachment,
+  type PortalUser,
+  type Submission,
+  type SubmissionDetail,
+  type SubmissionFilter,
+  type SubmissionPreview
+} from './api/contracts';
 import LogoMark from './components/LogoMark.vue';
 import StatusBadge from './components/StatusBadge.vue';
 
-type StatusTone = 'draft' | 'review' | 'approved' | 'published' | 'rejected' | 'quiet';
-type Filter = 'all' | 'draft' | 'review' | 'published' | 'rejected';
+type Screen = 'landing' | 'hub' | 'editor' | 'detail';
+type UploadState = { id: string; name: string; progress: number; error?: string };
 
-type Submission = {
-  id: string;
-  title: string;
-  excerpt: string;
-  status: string;
-  tone: StatusTone;
-  updated: string;
-  reference: string;
-  attachmentCount: number;
-};
+const api = new PortalApi();
+const user = ref<PortalUser | null>(null);
+const screen = ref<Screen>('landing');
+const loading = ref(true);
+const busy = ref(false);
+const feedback = ref('');
+const activeFilter = ref<SubmissionFilter>('all');
+const submissions = ref<Submission[]>([]);
+const selectedDetail = ref<SubmissionDetail | null>(null);
+const serverPreview = ref<SubmissionPreview | null>(null);
+const draftTitle = ref('');
+const draftParts = ref<string[]>(['']);
+const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
+const uploads = ref<UploadState[]>([]);
+const reviewConfirmed = ref(false);
+const confirmDialog = ref<HTMLDialogElement | null>(null);
 
-const activeFilter = ref<Filter>('all');
-const selectedId = ref('snow-letter');
-const title = ref('Ein Brief an den Winter');
-const body = ref('Als der erste Schnee fiel, wurde unser Garten ganz still. Unter dem alten Apfelbaum glitzerte etwas Goldenes zwischen den Zweigen …');
-const selectedFiles = ref<File[]>([]);
-const previewOpen = ref(true);
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let hydratingDraft = false;
 
-const submissions = ref<Submission[]>([
-  {
-    id: 'snow-letter',
-    title: 'Ein Brief an den Winter',
-    excerpt: 'Eine kleine Geschichte vom ersten Schnee und einem goldenen Fund.',
-    status: 'Entwurf',
-    tone: 'draft',
-    updated: 'Heute, 10:42',
-    reference: 'M-2026-8A34F2',
-    attachmentCount: 2
-  },
-  {
-    id: 'lantern-song',
-    title: 'Lied der Laternen',
-    excerpt: 'Gedicht · 3 Textabschnitte · 1 Bild',
-    status: 'In Prüfung',
-    tone: 'review',
-    updated: 'Gestern, 18:16',
-    reference: 'M-2026-71C905',
-    attachmentCount: 1
-  },
-  {
-    id: 'forest-post',
-    title: 'Post aus dem Tannenwald',
-    excerpt: 'Foto-Reihe · 4 Bilder',
-    status: 'Veröffentlicht',
-    tone: 'published',
-    updated: '22. November',
-    reference: 'M-2026-45D8A1',
-    attachmentCount: 4
-  },
-  {
-    id: 'cinnamon',
-    title: 'Zimtsterne im Nebel',
-    excerpt: 'Kurzer Text · 1 Bild',
-    status: 'Angenommen',
-    tone: 'approved',
-    updated: '19. November',
-    reference: 'M-2026-913CDE',
-    attachmentCount: 1
-  },
-  {
-    id: 'paper-crown',
-    title: 'Die Papierkrone',
-    excerpt: 'Geschichte · 2 Textabschnitte',
-    status: 'Nicht veröffentlicht',
-    tone: 'rejected',
-    updated: '16. November',
-    reference: 'M-2026-2BEF77',
-    attachmentCount: 0
+const filters: { key: SubmissionFilter; label: string }[] = [
+  { key: 'all', label: 'Übersicht' },
+  { key: 'draft', label: 'Entwürfe' },
+  { key: 'ready', label: 'Bereit' },
+  { key: 'review', label: 'Eingesendet' },
+  { key: 'approved', label: 'Angenommen' },
+  { key: 'published', label: 'Veröffentlicht' },
+  { key: 'rejected', label: 'Abgelehnt' },
+  { key: 'archived', label: 'Archiv' }
+];
+
+const filteredSubmissions = computed(() => submissions.value.filter((submission) => matchesFilter(submission, activeFilter.value)));
+const currentPresentation = computed(() => selectedDetail.value ? presentationFor(selectedDetail.value) : null);
+const editable = computed(() => selectedDetail.value?.status === 'DRAFT');
+const draftErrors = computed(() => validationErrors(draftTitle.value, draftParts.value, selectedDetail.value?.attachments.length ?? 0));
+const canReview = computed(() => editable.value && draftErrors.value.length === 0 && !busy.value);
+const totalCharacters = computed(() => draftParts.value.reduce((total, part) => total + [...part].length, 0));
+const timeline = computed(() => selectedDetail.value ? timelineFor(selectedDetail.value) : []);
+
+onMounted(() => { void bootstrap(); });
+onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer); });
+
+watch([draftTitle, draftParts], () => {
+  if (hydratingDraft || !editable.value || !selectedDetail.value) return;
+  reviewConfirmed.value = false;
+  scheduleSave();
+}, { deep: true });
+
+async function bootstrap(): Promise<void> {
+  loading.value = true;
+  feedback.value = '';
+  try {
+    const session = await api.me();
+    api.setCSRFToken(session.csrfToken);
+    user.value = session.user;
+    await refreshSubmissions();
+    screen.value = 'hub';
+  } catch {
+    screen.value = 'landing';
+  } finally {
+    loading.value = false;
   }
-]);
+}
 
-const filteredSubmissions = computed(() => {
-  if (activeFilter.value === 'all') return submissions.value;
-  return submissions.value.filter((submission) => submission.tone === activeFilter.value);
-});
+async function refreshSubmissions(): Promise<void> {
+  submissions.value = await api.listSubmissions();
+}
 
-const selectedSubmission = computed(() => submissions.value.find((submission) => submission.id === selectedId.value));
+function login(): void {
+  window.location.assign(`/auth/discord/start?returnTo=${encodeURIComponent('/')}`);
+}
 
-const navItems = computed(() => [
-  { key: 'all' as const, label: 'Übersicht', count: submissions.value.length },
-  { key: 'draft' as const, label: 'Entwürfe', count: submissions.value.filter((item) => item.tone === 'draft').length },
-  { key: 'review' as const, label: 'Eingesendet', count: submissions.value.filter((item) => item.tone === 'review').length },
-  { key: 'published' as const, label: 'Veröffentlicht', count: submissions.value.filter((item) => item.tone === 'published').length },
-  { key: 'rejected' as const, label: 'Archiv', count: submissions.value.filter((item) => item.tone === 'rejected').length }
-]);
+async function logout(): Promise<void> {
+  busy.value = true;
+  try {
+    await api.logout();
+  } catch {
+    // A locally cleared session is still the safest outcome for the portal view.
+  } finally {
+    user.value = null;
+    submissions.value = [];
+    selectedDetail.value = null;
+    serverPreview.value = null;
+    screen.value = 'landing';
+    busy.value = false;
+  }
+}
 
-function selectFilter(filter: Filter) {
+function setFilter(filter: SubmissionFilter): void {
   activeFilter.value = filter;
-  const first = filteredSubmissions.value[0];
-  if (first) selectedId.value = first.id;
+  screen.value = 'hub';
+  selectedDetail.value = null;
+  serverPreview.value = null;
 }
 
-function addDraft() {
-  const id = `draft-${Date.now()}`;
-  submissions.value.unshift({
-    id,
-    title: 'Ohne Titel',
-    excerpt: 'Noch ganz frisch – hier kannst du in Ruhe anfangen.',
-    status: 'Entwurf',
-    tone: 'draft',
-    updated: 'Gerade eben',
-    reference: 'M-2026-NEU',
-    attachmentCount: 0
-  });
-  activeFilter.value = 'draft';
-  selectedId.value = id;
-  title.value = '';
-  body.value = '';
-  selectedFiles.value = [];
+function filterCount(filter: SubmissionFilter): number {
+  return submissions.value.filter((submission) => matchesFilter(submission, filter)).length;
 }
 
-function pickFiles(event: Event) {
+async function createDraft(): Promise<void> {
+  busy.value = true;
+  feedback.value = '';
+  try {
+    const draft = await api.createDraft();
+    submissions.value = [draft, ...submissions.value];
+    activeFilter.value = 'draft';
+    await openSubmission(draft.id);
+  } catch (error) {
+    showError(error, 'Der neue Entwurf konnte nicht angelegt werden.');
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function openSubmission(id: string): Promise<void> {
+  busy.value = true;
+  feedback.value = '';
+  try {
+    const detail = await api.getSubmission(id);
+    applyDetail(detail);
+    screen.value = detail.status === 'DRAFT' ? 'editor' : 'detail';
+  } catch (error) {
+    showError(error, 'Diese Einsendung konnte nicht geladen werden.');
+  } finally {
+    busy.value = false;
+  }
+}
+
+function applyDetail(detail: SubmissionDetail): void {
+  selectedDetail.value = { ...detail, auditEvents: detail.auditEvents ?? [] };
+  upsertSummary(detail);
+  hydratingDraft = true;
+  draftTitle.value = detail.title ?? '';
+  draftParts.value = detail.parts.length ? detail.parts.map((part) => part.content) : [''];
+  uploads.value = [];
+  // A technically complete draft is still not sent until the person actively reviews it in this editor session.
+  reviewConfirmed.value = false;
+  hydratingDraft = false;
+  if (detail.status === 'DRAFT') void loadPreview(detail.id);
+}
+
+function upsertSummary(submission: Submission): void {
+  const index = submissions.value.findIndex((item) => item.id === submission.id);
+  if (index === -1) submissions.value = [submission, ...submissions.value];
+  else submissions.value.splice(index, 1, submission);
+}
+
+function scheduleSave(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveState.value = 'saving';
+  saveTimer = setTimeout(() => { void saveDraft(); }, 700);
+}
+
+async function saveDraft(): Promise<boolean> {
+  const detail = selectedDetail.value;
+  if (!detail || detail.status !== 'DRAFT') return false;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = undefined;
+  saveState.value = 'saving';
+  try {
+    const saved = await api.updateDraft(detail.id, draftTitle.value, draftParts.value);
+    selectedDetail.value = { ...saved, auditEvents: saved.auditEvents ?? [] };
+    upsertSummary(saved);
+    saveState.value = 'saved';
+    await loadPreview(saved.id);
+    return true;
+  } catch (error) {
+    saveState.value = 'error';
+    showError(error, 'Deine Änderungen konnten nicht gespeichert werden. Deine Eingaben bleiben hier erhalten.');
+    return false;
+  }
+}
+
+function addTextPart(): void { draftParts.value.push(''); }
+
+function removeTextPart(index: number): void {
+  if (draftParts.value.length === 1) {
+    draftParts.value[0] = '';
+    return;
+  }
+  draftParts.value.splice(index, 1);
+}
+
+async function loadPreview(id: string): Promise<void> {
+  try {
+    serverPreview.value = await api.preview(id);
+  } catch {
+    serverPreview.value = null;
+  }
+}
+
+async function handleFiles(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
-  selectedFiles.value = Array.from(input.files ?? []);
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  if (!selectedDetail.value || !editable.value || files.length === 0) return;
+  const remaining = 10 - selectedDetail.value.attachments.length;
+  if (files.length > remaining) {
+    feedback.value = `Du kannst noch ${remaining} Datei${remaining === 1 ? '' : 'en'} hinzufügen.`;
+    return;
+  }
+  for (const file of files) {
+    const upload: UploadState = { id: `${file.name}-${file.lastModified}`, name: file.name, progress: 0 };
+    uploads.value.push(upload);
+    try {
+      const attachment = await api.upload(selectedDetail.value.id, file, (progress) => { upload.progress = progress; });
+      selectedDetail.value.attachments.push(attachment);
+      selectedDetail.value.attachmentCount = selectedDetail.value.attachments.length;
+      selectedDetail.value.updatedAt = new Date().toISOString();
+      upsertSummary(selectedDetail.value);
+      await loadPreview(selectedDetail.value.id);
+    } catch (error) {
+      upload.error = messageFor(error, `„${file.name}“ konnte nicht hochgeladen werden.`);
+    }
+  }
 }
 
-function formatFileCount(count: number) {
-  return count === 1 ? '1 Anhang' : `${count} Anhänge`;
+async function removeAttachment(attachment: Attachment): Promise<void> {
+  if (!selectedDetail.value) return;
+  busy.value = true;
+  try {
+    await api.deleteAttachment(selectedDetail.value.id, attachment.id);
+    selectedDetail.value.attachments = selectedDetail.value.attachments.filter((item) => item.id !== attachment.id);
+    selectedDetail.value.attachmentCount = selectedDetail.value.attachments.length;
+    upsertSummary(selectedDetail.value);
+    await loadPreview(selectedDetail.value.id);
+  } catch (error) {
+    showError(error, 'Der Anhang konnte nicht entfernt werden.');
+  } finally {
+    busy.value = false;
+  }
 }
+
+async function reviewDraft(): Promise<void> {
+  if (!canReview.value) return;
+  const saved = await saveDraft();
+  if (saved) reviewConfirmed.value = true;
+}
+
+function openConfirmDialog(): void { confirmDialog.value?.showModal(); }
+function closeConfirmDialog(): void { confirmDialog.value?.close(); }
+
+async function submitDraft(): Promise<void> {
+  const detail = selectedDetail.value;
+  if (!detail || !reviewConfirmed.value) return;
+  busy.value = true;
+  feedback.value = '';
+  try {
+    const result = await api.submit(detail.id, newIdempotencyKey());
+    closeConfirmDialog();
+    const refreshed = await api.getSubmission(result.submission.id);
+    applyDetail(refreshed);
+    screen.value = 'detail';
+    feedback.value = result.alreadySubmitted
+      ? 'Diese Einsendung war bereits unterwegs. Hier ist der aktuelle Status.'
+      : 'Deine Einsendung ist jetzt beim Team. Die weitere Moderation passiert wie gewohnt in Discord.';
+  } catch (error) {
+    closeConfirmDialog();
+    if (error instanceof ApiError && error.status === 409) {
+      await openSubmission(detail.id);
+      feedback.value = 'Diese Einsendung wurde bereits verarbeitet. Hier ist der aktuelle Status.';
+    } else {
+      showError(error, 'Die Einsendung konnte gerade nicht übertragen werden.');
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function archiveDraft(): Promise<void> {
+  const detail = selectedDetail.value;
+  if (!detail || !window.confirm('Diesen Entwurf wirklich archivieren? Inhalte werden anschließend nicht weiter bearbeitet.')) return;
+  busy.value = true;
+  try {
+    await api.deleteDraft(detail.id);
+    await refreshSubmissions();
+    selectedDetail.value = null;
+    serverPreview.value = null;
+    screen.value = 'hub';
+  } catch (error) {
+    showError(error, 'Der Entwurf konnte nicht archiviert werden.');
+  } finally {
+    busy.value = false;
+  }
+}
+
+function backToHub(): void {
+  if (saveState.value === 'saving') void saveDraft();
+  selectedDetail.value = null;
+  serverPreview.value = null;
+  screen.value = 'hub';
+  void refreshSubmissions().catch(() => undefined);
+}
+
+function showError(error: unknown, fallback: string): void { feedback.value = messageFor(error, fallback); }
+function messageFor(error: unknown, fallback: string): string { return error instanceof ApiError ? error.message : fallback; }
 </script>
 
 <template>
-  <div class="portal-shell">
-    <aside class="sidebar" aria-label="Hauptnavigation">
-      <div class="sidebar__winter-glow" aria-hidden="true"></div>
-      <a class="brand" href="#" aria-label="Marmeladenoma Märchenland – Startseite">
-        <LogoMark />
-        <span class="brand__copy">
-          <span class="brand__name">Marmeladenoma</span>
-          <span class="brand__season">Advents-Märchenland</span>
-        </span>
-      </a>
+  <div v-if="loading" class="loading-screen" role="status" aria-live="polite"><LogoMark compact /><span>Dein Märchenland wird geöffnet …</span></div>
 
-      <div class="sidebar__label">Dein Märchenland</div>
-      <nav class="side-nav">
-        <button
-          v-for="item in navItems"
-          :key="item.key"
-          class="side-nav__item"
-          :class="{ 'side-nav__item--active': activeFilter === item.key }"
-          type="button"
-          :aria-current="activeFilter === item.key ? 'page' : undefined"
-          @click="selectFilter(item.key)"
-        >
-          <span>{{ item.label }}</span>
-          <span class="side-nav__count">{{ item.count }}</span>
-        </button>
-      </nav>
+  <main v-else-if="screen === 'landing'" class="landing-shell">
+    <header class="landing-nav"><a class="brand brand--landing" href="/" aria-label="Marmeladenoma Märchenland – Startseite"><LogoMark /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><button class="text-action" type="button" @click="login">Anmelden <span aria-hidden="true">→</span></button></header>
+    <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__paper" aria-hidden="true"><span>✦</span><span>✦</span><span>✦</span></div><div class="landing-hero__content page-enter"><p class="eyebrow eyebrow--light">Dein persönlicher Einsendebereich</p><h1 id="landing-title">Deine Geschichte.<br><em>Dein ruhiger Ort.</em></h1><p>Schreibe, sammle Bilder und reiche erst ein, wenn sich alles richtig anfühlt. Die Moderation bleibt danach wie gewohnt bei Discord.</p><button class="button button--light" type="button" @click="login"><span class="discord-dot" aria-hidden="true">✦</span> Mit Discord anmelden</button><small>Wir fragen nur deine Discord-Identität ab – kein Passwort und keine Nachrichten.</small></div><div class="landing-hero__jar" aria-hidden="true"><LogoMark /><span>Ideen<br>fürs<br>Märchenland</span></div></section>
+    <section class="landing-process" aria-label="So funktioniert deine Einsendung"><p class="eyebrow">Drei kleine Schritte</p><ol><li><span>01</span><strong>Mit Discord anmelden</strong><p>Damit deine Entwürfe nur dir gehören.</p></li><li><span>02</span><strong>In Ruhe gestalten</strong><p>Texte, Bilder und PDFs bleiben Entwürfe, bis du sie sendest.</p></li><li><span>03</span><strong>Bewusst einreichen</strong><p>Danach läuft die bekannte Moderation sicher in Discord weiter.</p></li></ol></section>
+    <p v-if="feedback" class="page-feedback page-feedback--landing" role="alert">{{ feedback }}</p>
+  </main>
 
-      <div class="sidebar__footer">
-        <div class="season-seal" aria-hidden="true">✦</div>
-        <p>Deine Ideen bleiben bei dir, bis du sie bewusst an das Team schickst.</p>
-        <span>Adventszeit 2026</span>
-      </div>
-    </aside>
-
-    <main class="main-content">
-      <header class="topbar">
-        <div class="crumbs"><span>Mein Bereich</span><i aria-hidden="true">/</i><strong>Übersicht</strong></div>
-        <div class="account">
-          <button class="notification-button" type="button" aria-label="Benachrichtigungen">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
-            <span class="notification-button__dot"></span>
-          </button>
-          <button class="profile" type="button" aria-label="Profil von Ella M.">
-            <span class="profile__avatar">E</span>
-            <span class="profile__name">Ella M.</span>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
-          </button>
-        </div>
-      </header>
-
-      <div class="content-wrap">
-        <section class="welcome page-enter page-enter--one" aria-labelledby="welcome-title">
-          <div>
-            <p class="eyebrow">Freitag, 28. November</p>
-            <h1 id="welcome-title">Guten Morgen, Ella.</h1>
-            <p class="welcome__copy">Hier wohnen deine kleinen und großen Ideen – vom ersten Entwurf bis zur Veröffentlichung.</p>
-          </div>
-          <button class="button button--primary" type="button" @click="addDraft">
-            <span aria-hidden="true">+</span> Neue Einsendung
-          </button>
-        </section>
-
-        <section class="workbench page-enter page-enter--two" aria-label="Einsendungen und Entwurf">
-          <div class="submission-list">
-            <div class="section-heading">
-              <div>
-                <p class="eyebrow">Deine Sammlung</p>
-                <h2>{{ activeFilter === 'all' ? 'Alle Einsendungen' : navItems.find((item) => item.key === activeFilter)?.label }}</h2>
-              </div>
-              <span class="section-heading__count">{{ filteredSubmissions.length }} Beiträge</span>
-            </div>
-
-            <div class="list-header" aria-hidden="true">
-              <span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span>
-            </div>
-
-            <div class="submission-rows" role="list">
-              <button
-                v-for="submission in filteredSubmissions"
-                :key="submission.id"
-                class="submission-row"
-                :class="{ 'submission-row--selected': selectedId === submission.id }"
-                type="button"
-                role="listitem"
-                @click="selectedId = submission.id"
-              >
-                <span class="submission-row__main">
-                  <span class="submission-row__title">{{ submission.title }}</span>
-                  <span class="submission-row__excerpt">{{ submission.excerpt }}</span>
-                </span>
-                <StatusBadge :tone="submission.tone" :label="submission.status" />
-                <span class="submission-row__date">{{ submission.updated }}</span>
-                <svg class="submission-row__arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4 6 6-6 6"/></svg>
-              </button>
-            </div>
-
-            <div class="flow-note">
-              <span class="flow-note__star" aria-hidden="true">✦</span>
-              <p><strong>So bleibt alles persönlich:</strong> Erst „An das Team senden“ legt deine Einsendung im Discord-Moderationschannel vor.</p>
-            </div>
-          </div>
-
-          <section v-if="selectedSubmission" class="editor" aria-labelledby="editor-title">
-            <div class="editor__header">
-              <div>
-                <p class="eyebrow">{{ selectedSubmission.reference }}</p>
-                <h2 id="editor-title">{{ selectedSubmission.status === 'Entwurf' ? 'Dein Entwurf' : 'Deine Einsendung' }}</h2>
-              </div>
-              <StatusBadge :tone="selectedSubmission.tone" :label="selectedSubmission.status" />
-            </div>
-
-            <template v-if="selectedSubmission.tone === 'draft'">
-              <label class="field-label" for="title">Titel</label>
-              <input id="title" v-model="title" class="text-input" maxlength="180" placeholder="Gib deinem Beitrag einen Titel" />
-
-              <label class="field-label" for="body">Dein Text</label>
-              <textarea id="body" v-model="body" class="text-area" rows="5" placeholder="Schreib einfach los – du kannst jederzeit weitermachen."></textarea>
-
-              <label class="upload-zone" for="files">
-                <span class="upload-zone__icon" aria-hidden="true">↟</span>
-                <span><strong>Bilder oder PDF hinzufügen</strong><small>JPEG, PNG, WebP, GIF oder PDF · bis 10 MB</small></span>
-                <input id="files" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple @change="pickFiles" />
-              </label>
-
-              <div v-if="selectedFiles.length || selectedSubmission.attachmentCount" class="attachment-line">
-                <span aria-hidden="true">⌁</span>
-                <span>{{ selectedFiles.length ? formatFileCount(selectedFiles.length) : formatFileCount(selectedSubmission.attachmentCount) }}</span>
-                <span class="attachment-line__name">{{ selectedFiles[0]?.name ?? 'winterlicher-himmel.jpg' }}</span>
-              </div>
-
-              <div class="editor__actions">
-                <button class="button button--quiet" type="button" @click="previewOpen = !previewOpen">
-                  {{ previewOpen ? 'Vorschau schließen' : 'Vorschau öffnen' }}
-                </button>
-                <button class="button button--primary" type="button">An das Team senden <span aria-hidden="true">→</span></button>
-              </div>
-            </template>
-
-            <template v-else>
-              <div class="read-only-summary">
-                <span class="read-only-summary__symbol" aria-hidden="true">✦</span>
-                <p>{{ selectedSubmission.excerpt }}</p>
-                <span>Der Inhalt ist nach dem Einsenden geschützt. Den aktuellen Stand findest du hier und zusätzlich per Discord-DM.</span>
-              </div>
-              <dl class="submission-meta">
-                <div><dt>Referenz</dt><dd>{{ selectedSubmission.reference }}</dd></div>
-                <div><dt>Anhänge</dt><dd>{{ formatFileCount(selectedSubmission.attachmentCount) }}</dd></div>
-                <div><dt>Aktualisiert</dt><dd>{{ selectedSubmission.updated }}</dd></div>
-              </dl>
-            </template>
-          </section>
-        </section>
-
-        <section v-if="previewOpen && selectedSubmission?.tone === 'draft'" class="preview-section page-enter page-enter--three" aria-labelledby="preview-title">
-          <div class="preview-section__intro">
-            <p class="eyebrow">Ein Blick voraus</p>
-            <h2 id="preview-title">So wird dein Beitrag für das Team vorbereitet.</h2>
-            <p>Die endgültige Moderation und Veröffentlichung passieren weiterhin sicher in Discord.</p>
-          </div>
-          <div class="discord-preview" aria-label="Vorschau einer Discord-Nachricht">
-            <div class="discord-preview__avatar">M</div>
-            <div class="discord-preview__body">
-              <div class="discord-preview__identity"><strong>Marmeladenoma</strong><span class="bot-label">BOT</span><time>heute um 10:42</time></div>
-              <div class="discord-embed">
-                <div class="discord-embed__accent"></div>
-                <div>
-                  <p class="discord-embed__title">🎁 Neue Einsendung · {{ title || 'Ohne Titel' }}</p>
-                  <p class="discord-embed__copy">Nimm dir einen ruhigen Moment für diesen Beitrag und entscheide danach mit einem Klick. ✨</p>
-                  <div class="discord-embed__fields">
-                    <span><b>🔖 Referenz</b>{{ selectedSubmission.reference }}</span>
-                    <span><b>📎 Anhänge</b>{{ selectedFiles.length || selectedSubmission.attachmentCount }} Datei{{ (selectedFiles.length || selectedSubmission.attachmentCount) === 1 ? '' : 'en' }}</span>
-                  </div>
-                  <p v-if="body" class="discord-embed__excerpt">📖 {{ body }}</p>
-                </div>
-              </div>
-              <div class="discord-preview__buttons"><span>✓ Annehmen</span><span>× Ablehnen</span></div>
-            </div>
-          </div>
-        </section>
-      </div>
-    </main>
+  <div v-else class="portal-shell">
+    <aside class="sidebar" aria-label="Deine Einsendungen"><div class="sidebar__winter-glow" aria-hidden="true"></div><a class="brand" href="/" aria-label="Marmeladenoma Märchenland – Übersicht" @click.prevent="backToHub"><LogoMark /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><div class="sidebar__label">Dein Märchenland</div><nav class="side-nav"><button v-for="filter in filters" :key="filter.key" class="side-nav__item" :class="{ 'side-nav__item--active': screen === 'hub' && activeFilter === filter.key }" type="button" :aria-current="screen === 'hub' && activeFilter === filter.key ? 'page' : undefined" @click="setFilter(filter.key)"><span>{{ filter.label }}</span><span class="side-nav__count">{{ filterCount(filter.key) }}</span></button></nav><div class="sidebar__footer"><div class="season-seal" aria-hidden="true">✦</div><p>Erst dein bewusster Klick gibt eine Einsendung an das Team weiter.</p><span>Adventszeit</span></div></aside>
+    <main class="main-content"><header class="topbar"><button v-if="screen !== 'hub'" class="back-button" type="button" @click="backToHub"><span aria-hidden="true">←</span> Übersicht</button><div v-else class="crumbs"><span>Mein Bereich</span><i aria-hidden="true">/</i><strong>{{ filters.find((filter) => filter.key === activeFilter)?.label }}</strong></div><div v-if="user" class="account"><div class="profile"><img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="''" referrerpolicy="no-referrer" /><span v-else class="profile__avatar">{{ user.tag.slice(0, 1) }}</span><span class="profile__name">{{ user.tag }}</span></div><button class="logout-button" type="button" :disabled="busy" @click="logout">Abmelden</button></div></header>
+      <div class="content-wrap"><p v-if="feedback" class="page-feedback" :class="{ 'page-feedback--success': feedback.startsWith('Deine Einsendung') }" role="status">{{ feedback }}</p>
+        <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title"><div class="welcome"><div><p class="eyebrow">Deine Sammlung</p><h1 id="hub-title">Hallo, {{ user?.tag }}.</h1><p class="welcome__copy">Alle Ideen, Einreichungen und Veröffentlichungen an einem Ort – so viele du möchtest.</p></div><button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button></div><div class="hub-list" role="list" aria-label="Deine Einsendungen"><div class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }} · {{ presentationFor(submission).nextAction }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für Ideen.</h2><p>Du kannst beliebig viele Entwürfe parallel beginnen.</p><button class="button button--quiet" type="button" @click="createDraft">Entwurf beginnen</button></div></div><p class="hub-note"><span aria-hidden="true">✦</span> Erst „Jetzt einsenden“ erzeugt die bekannte Moderationskarte im Discord-Channel.</p></section>
+        <section v-else-if="screen === 'editor' && selectedDetail" class="editor-layout page-enter" aria-labelledby="editor-title"><div class="editor-main"><div class="editor-heading"><div><p class="eyebrow">{{ selectedDetail.reference }}</p><h1 id="editor-title">Dein Entwurf</h1></div><StatusBadge :tone="currentPresentation?.tone ?? 'draft'" :label="currentPresentation?.label ?? 'Entwurf'" /></div><p class="editor-intro">Du kannst jederzeit zurückkommen. Gespeicherte Änderungen bleiben nur bei dir, bis du sie bewusst einreichst.</p><p class="save-state" :class="`save-state--${saveState}`" aria-live="polite"><span aria-hidden="true">{{ saveState === 'saving' ? '◌' : saveState === 'saved' ? '✓' : saveState === 'error' ? '!' : '•' }}</span>{{ saveState === 'saving' ? 'Speichert …' : saveState === 'saved' ? 'Gespeichert' : saveState === 'error' ? 'Speichern fehlgeschlagen' : 'Noch nicht gespeichert' }}</p><label class="field-label" for="draft-title">Titel <span>max. 180 Zeichen</span></label><input id="draft-title" v-model="draftTitle" class="text-input" maxlength="180" autocomplete="off" placeholder="Gib deiner Einsendung einen Titel" /><div class="parts-heading"><label class="field-label" for="draft-part-0">Deine Textteile</label><button class="inline-action" type="button" @click="addTextPart">+ Textteil</button></div><div class="text-parts"><div v-for="(_, index) in draftParts" :key="index" class="text-part"><div class="text-part__label"><span>Teil {{ index + 1 }}</span><button v-if="draftParts.length > 1" type="button" @click="removeTextPart(index)">Entfernen</button></div><textarea :id="`draft-part-${index}`" v-model="draftParts[index]" class="text-area" maxlength="4000" rows="index === 0 ? 7 : 4" :placeholder="index === 0 ? 'Schreib einfach los – du kannst jederzeit weitermachen.' : 'Nächster Abschnitt'" /></div></div><p class="character-count" :class="{ 'character-count--warn': totalCharacters > 11_000 }">{{ totalCharacters.toLocaleString('de-DE') }} / 12.000 Zeichen</p><label class="upload-zone" for="files"><span class="upload-zone__icon" aria-hidden="true">↥</span><span><strong>Bilder oder PDF hinzufügen</strong><small>JPEG, PNG, WebP, GIF oder PDF · bis 10 MB · {{ selectedDetail.attachments.length }}/10 Dateien</small></span><input id="files" type="file" accept="image/jpeg,image/png,image/webp,image/gif,application/pdf" multiple @change="handleFiles" /></label><ul v-if="selectedDetail.attachments.length || uploads.length" class="attachment-list" aria-label="Anhänge"><li v-for="attachment in selectedDetail.attachments" :key="attachment.id"><span class="attachment-icon" aria-hidden="true">⌁</span><span><strong>{{ attachment.originalName }}</strong><small>{{ formatFileSize(attachment.sizeBytes) }} · {{ attachment.mime }}</small></span><button type="button" :disabled="busy" @click="removeAttachment(attachment)">Entfernen</button></li><li v-for="upload in uploads" :key="upload.id" class="attachment-list__upload"><span class="attachment-icon" aria-hidden="true">◌</span><span><strong>{{ upload.name }}</strong><small v-if="upload.error" class="upload-error">{{ upload.error }}</small><small v-else>Wird hochgeladen · {{ upload.progress }} %</small></span></li></ul><ul v-if="draftErrors.length" class="validation-list" aria-live="polite"><li v-for="error in draftErrors" :key="error">{{ error }}</li></ul><div class="editor-actions"><button class="button button--danger-quiet" type="button" :disabled="busy" @click="archiveDraft">Entwurf archivieren</button><div><button v-if="!reviewConfirmed" class="button button--primary" type="button" :disabled="!canReview" @click="reviewDraft">Zur Bestätigung prüfen <span aria-hidden="true">→</span></button><button v-else class="button button--primary" type="button" :disabled="busy" @click="openConfirmDialog">Jetzt einsenden <span aria-hidden="true">→</span></button></div></div><p v-if="reviewConfirmed" class="ready-note"><span aria-hidden="true">✓</span> Alles sieht bereit aus. Mit dem nächsten Klick gibst du die Einsendung verbindlich an das Team weiter.</p></div><aside class="preview-panel" aria-labelledby="preview-title"><div class="preview-panel__heading"><div><p class="eyebrow">Vorschau</p><h2 id="preview-title">Für Discord vorbereitet</h2></div><span>verbindlich nach Einsenden</span></div><p class="preview-panel__note">Dies ist eine Vorschau. Die tatsächliche Moderationskarte wird weiterhin vom bestehenden Discord-Workflow erzeugt.</p><div v-if="serverPreview" class="discord-preview" aria-label="Discord-Vorschau"><div class="discord-preview__avatar">M</div><div class="discord-preview__body"><div class="discord-preview__identity"><strong>Marmeladenoma</strong><span class="bot-label">BOT</span><time>Vorschau</time></div><div class="discord-embed"><div class="discord-embed__accent"></div><div><p class="discord-embed__title">🎁 Neue Einsendung · {{ serverPreview.title }}</p><p class="discord-embed__copy">{{ serverPreview.moderationState }}</p><div class="discord-embed__fields"><span><b>🔖 Referenz</b>{{ serverPreview.reference }}</span><span><b>📎 Anhänge</b>{{ serverPreview.attachments.length }} Datei{{ serverPreview.attachments.length === 1 ? '' : 'en' }}</span></div><p v-if="serverPreview.text" class="discord-embed__excerpt">📖 {{ serverPreview.text }}</p></div></div></div></div><div v-else class="preview-loading">Vorschau wird vorbereitet …</div></aside></section>
+        <section v-else-if="screen === 'detail' && selectedDetail" class="detail-view page-enter" aria-labelledby="detail-title"><div class="detail-hero"><div><p class="eyebrow">{{ selectedDetail.reference }}</p><h1 id="detail-title">{{ selectedDetail.title || 'Ohne Titel' }}</h1><p>{{ selectedDetail.status === 'PUBLISHED' ? 'Dein Beitrag ist nun im öffentlichen Märchenland sichtbar.' : 'Hier siehst du den aktuellen Stand deiner eingesendeten Version.' }}</p></div><StatusBadge :tone="currentPresentation?.tone ?? 'quiet'" :label="currentPresentation?.label ?? selectedDetail.status" /></div><div class="detail-grid"><section><h2>Verlauf</h2><ol class="timeline"><li v-for="entry in timeline" :key="`${entry.label}-${entry.at}`" :class="`timeline__item--${entry.state}`"><span aria-hidden="true"></span><div><strong>{{ entry.label }}</strong><p v-if="entry.detail">{{ entry.detail }}</p><time :datetime="entry.at">{{ formatDate(entry.at) }}</time></div></li></ol></section><aside class="detail-aside"><h2>Deine Einsendung</h2><dl><div><dt>Textteile</dt><dd>{{ selectedDetail.parts.length }}</dd></div><div><dt>Anhänge</dt><dd>{{ selectedDetail.attachments.length }}</dd></div><div><dt>Letzte Änderung</dt><dd>{{ formatDate(selectedDetail.updatedAt) }}</dd></div></dl><p v-if="['APPROVED', 'REJECTED'].includes(selectedDetail.status)" class="discord-note">Du bekommst diese Entscheidung zusätzlich per Discord-DM.</p><a v-if="selectedDetail.publicPostUrl" class="button button--primary" :href="selectedDetail.publicPostUrl" target="_blank" rel="noreferrer">Öffentlichen Beitrag öffnen <span aria-hidden="true">↗</span></a><p v-else-if="selectedDetail.status === 'PUBLISHED'" class="discord-note">Der Link zum öffentlichen Discord-Beitrag wird gerade vorbereitet.</p></aside></div><section class="read-only-content"><h2>Eingereichte Version</h2><p v-for="part in selectedDetail.parts" :key="part.id">{{ part.content }}</p><ul v-if="selectedDetail.attachments.length" class="read-only-attachments"><li v-for="attachment in selectedDetail.attachments" :key="attachment.id"><span aria-hidden="true">⌁</span>{{ attachment.originalName }}</li></ul></section></section>
+      </div></main>
   </div>
+
+  <dialog ref="confirmDialog" class="submit-dialog" aria-labelledby="submit-title"><form method="dialog" @submit.prevent="submitDraft"><p class="eyebrow">Ein letzter Blick</p><h2 id="submit-title">Wirklich an das Team senden?</h2><p>Danach ist diese Version geschützt und erscheint wie bisher zur Moderation im Discord-Channel.</p><div><button class="button button--quiet" type="button" @click="closeConfirmDialog">Noch einmal prüfen</button><button class="button button--primary" type="submit" :disabled="busy">Jetzt verbindlich einsenden</button></div></form></dialog>
 </template>

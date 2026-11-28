@@ -34,7 +34,7 @@ func TestPostgresStorePortalLifecycle(t *testing.T) {
 		Title: "Integration im Winter",
 		Parts: []DraftPartInput{{Content: "Der erste Teil."}, {Content: "Der zweite Teil."}},
 	})
-	if err != nil || len(detail.Parts) != 2 || !detail.ReadyToSubmit() {
+	if err != nil || len(detail.Parts) != 2 || len(detail.AuditEvents) == 0 || !detail.ReadyToSubmit() {
 		t.Fatalf("draft was not updated correctly: %#v (%v)", detail, err)
 	}
 	firstAsset := UploadedAsset{

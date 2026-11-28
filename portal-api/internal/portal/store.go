@@ -183,7 +183,7 @@ func (store *PostgresStore) loadDetail(ctx context.Context, submission Submissio
 		return SubmissionDetail{}, err
 	}
 	defer parts.Close()
-	detail := SubmissionDetail{Submission: submission, Parts: make([]TextPart, 0), Attachments: make([]Attachment, 0)}
+	detail := SubmissionDetail{Submission: submission, Parts: make([]TextPart, 0), Attachments: make([]Attachment, 0), AuditEvents: make([]AuditEvent, 0)}
 	for parts.Next() {
 		var part TextPart
 		if err := parts.Scan(&part.ID, &part.Content, &part.Ordinal, &part.CreatedAt); err != nil {
@@ -210,6 +210,24 @@ func (store *PostgresStore) loadDetail(ctx context.Context, submission Submissio
 		detail.Attachments = append(detail.Attachments, attachment)
 	}
 	if err := attachments.Err(); err != nil {
+		return SubmissionDetail{}, err
+	}
+	auditEvents, err := store.pool.Query(ctx, `
+		SELECT event_type, created_at FROM audit_events
+		WHERE submission_id = $1 ORDER BY created_at ASC, id ASC
+	`, submission.ID)
+	if err != nil {
+		return SubmissionDetail{}, err
+	}
+	defer auditEvents.Close()
+	for auditEvents.Next() {
+		var event AuditEvent
+		if err := auditEvents.Scan(&event.EventType, &event.CreatedAt); err != nil {
+			return SubmissionDetail{}, err
+		}
+		detail.AuditEvents = append(detail.AuditEvents, event)
+	}
+	if err := auditEvents.Err(); err != nil {
 		return SubmissionDetail{}, err
 	}
 	return detail, nil

@@ -54,6 +54,7 @@ type Submission struct {
 	ReviewVersion       int              `json:"-"`
 	ModerationMessageID *string          `json:"moderationMessageId,omitempty"`
 	PublicMessageID     *string          `json:"publicMessageId,omitempty"`
+	PublicPostURL       *string          `json:"publicPostUrl,omitempty"`
 	ReviewedBy          *string          `json:"-"`
 	ReviewedAt          *time.Time       `json:"reviewedAt,omitempty"`
 	CreatedAt           time.Time        `json:"createdAt"`
@@ -82,6 +83,14 @@ type SubmissionDetail struct {
 	Submission
 	Parts       []TextPart   `json:"parts"`
 	Attachments []Attachment `json:"attachments"`
+	AuditEvents []AuditEvent `json:"auditEvents"`
+}
+
+// AuditEvent is intentionally reduced to information that the submitting user may see.
+// Moderator identities and event metadata remain private to the operational audit log.
+type AuditEvent struct {
+	EventType string    `json:"eventType"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 func (detail SubmissionDetail) ReadyToSubmit() bool {

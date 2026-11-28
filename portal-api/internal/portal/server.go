@@ -193,6 +193,9 @@ func (server *Server) listSubmissions(writer http.ResponseWriter, request *http.
 		internalError(writer, err)
 		return
 	}
+	for index := range items {
+		server.decorateSubmission(&items[index])
+	}
 	writeJSON(writer, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -202,6 +205,7 @@ func (server *Server) createDraft(writer http.ResponseWriter, request *http.Requ
 		internalError(writer, err)
 		return
 	}
+	server.decorateSubmission(&draft)
 	writeJSON(writer, http.StatusCreated, draft)
 }
 
@@ -250,6 +254,7 @@ func (server *Server) getDetail(writer http.ResponseWriter, request *http.Reques
 		storeError(writer, err)
 		return
 	}
+	server.decorateDetail(&detail)
 	writeJSON(writer, http.StatusOK, detail)
 }
 
@@ -268,6 +273,7 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 		storeError(writer, err)
 		return
 	}
+	server.decorateDetail(&detail)
 	writeJSON(writer, http.StatusOK, detail)
 }
 
@@ -298,6 +304,7 @@ func (server *Server) submitDraft(writer http.ResponseWriter, request *http.Requ
 		storeError(writer, err)
 		return
 	}
+	server.decorateSubmission(&submission)
 	writeJSON(writer, http.StatusOK, map[string]any{"submission": submission, "alreadySubmitted": alreadySubmitted})
 }
 
@@ -529,6 +536,18 @@ func totalCharacters(parts []DraftPartInput) int {
 		total += len([]rune(part.Content))
 	}
 	return total
+}
+
+func (server *Server) decorateDetail(detail *SubmissionDetail) {
+	server.decorateSubmission(&detail.Submission)
+}
+
+func (server *Server) decorateSubmission(submission *Submission) {
+	if submission.PublicMessageID == nil || *submission.PublicMessageID == "" {
+		return
+	}
+	url := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", submission.GuildID, server.config.PublicChannelID, *submission.PublicMessageID)
+	submission.PublicPostURL = &url
 }
 
 func parseStatuses(raw []string) ([]SubmissionStatus, error) {

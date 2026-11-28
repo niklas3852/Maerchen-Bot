@@ -242,3 +242,20 @@ func TestUnknownSessionNeverLeaksResourceState(t *testing.T) {
 		t.Fatalf("expected unauthorized response, got %d", response.Code)
 	}
 }
+
+func TestPublishedDetailProvidesThePublicDiscordURL(t *testing.T) {
+	store := seededStore()
+	messageID := "public-message"
+	store.detail.Status = StatusPublished
+	store.detail.GuildID = "guild"
+	store.detail.PublicMessageID = &messageID
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	response := httptest.NewRecorder()
+	request := authenticatedRequest(http.MethodGet, "/api/submissions/submission-1")
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("https://discord.com/channels/guild/public/public-message")) {
+		t.Fatalf("published detail did not expose the expected public URL: %d %s", response.Code, response.Body.String())
+	}
+}
