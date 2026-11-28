@@ -2,6 +2,7 @@ import { Client, GatewayIntentBits, Partials, type ButtonInteraction } from 'dis
 
 import { loadConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
+import { messages } from './config/messages.js';
 import { Database } from './db/database.js';
 import { SubmissionRepository } from './db/repository.js';
 import {
@@ -51,7 +52,7 @@ async function main(): Promise<void> {
       logger.error({ err: error, authorId: message.author.id }, 'direct message processing failed');
       const content = isExpectedUserError(error)
         ? error.message
-        : 'Deine Nachricht konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
+        : messages.content.system.messageProcessingFailed;
       await renderDirectMessageError(message, content, {
         config,
         repository,
@@ -68,13 +69,13 @@ async function main(): Promise<void> {
           repository
         });
         if (!handled) {
-          await interaction.reply({ content: 'Dieser Befehl ist nur in einer privaten Nachricht mit dem Bot verfügbar.', ephemeral: true });
+          await interaction.reply({ content: messages.content.system.privateCommandOnly, ephemeral: true });
         }
       } catch (error) {
         logger.error({ err: error, interactionId: interaction.id }, 'slash command processing failed');
         const content = isExpectedUserError(error)
           ? error.message
-          : 'Der Befehl konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
+          : messages.content.system.commandFailed;
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply(content).catch(() => undefined);
         } else {
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
           attachments
         });
         if (!handled) {
-          await interaction.reply({ content: 'Diese Auswahl ist nicht mehr gültig.', ephemeral: true });
+          await interaction.reply({ content: messages.content.system.selectInvalid, ephemeral: true });
         }
       } catch (error) {
         logger.error(
@@ -101,7 +102,7 @@ async function main(): Promise<void> {
         );
         const content = isExpectedUserError(error)
           ? error.message
-          : 'Der Textabschnitt konnte gerade nicht geöffnet werden. Bitte versuche es erneut.';
+          : messages.content.system.selectFailed;
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply(content).catch(() => undefined);
         } else {
@@ -119,7 +120,7 @@ async function main(): Promise<void> {
           attachments
         });
         if (!handled) {
-          await interaction.reply({ content: 'Dieses Formular ist nicht mehr gültig.', ephemeral: true });
+          await interaction.reply({ content: messages.content.system.modalInvalid, ephemeral: true });
         }
       } catch (error) {
         logger.error(
@@ -128,7 +129,7 @@ async function main(): Promise<void> {
         );
         const content = isExpectedUserError(error)
           ? error.message
-          : 'Das Formular konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
+          : messages.content.system.modalFailed;
         if (interaction.deferred || interaction.replied) {
           await interaction.editReply(content).catch(() => undefined);
         } else {
@@ -166,7 +167,7 @@ async function main(): Promise<void> {
         logger
       });
       if (!handledByModeration) {
-        await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
+        await interaction.reply({ content: messages.content.system.buttonInvalid, ephemeral: true });
       }
     } catch (error) {
       logger.error(
@@ -175,7 +176,7 @@ async function main(): Promise<void> {
       );
       const fallback = isExpectedUserError(error)
         ? error.message
-        : 'Die Aktion konnte gerade nicht ausgeführt werden. Bitte öffne die Übersicht erneut und versuche es noch einmal.';
+        : messages.content.system.buttonFailed;
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(fallback).catch(() => undefined);
       } else {

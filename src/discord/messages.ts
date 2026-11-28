@@ -1,17 +1,14 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
   EmbedBuilder,
   type MessageCreateOptions
 } from 'discord.js';
 
+import { buttonStyle, embedColor, formatMessage, messages } from '../config/messages.js';
 import type { SubmissionDetail } from '../domain/submission.js';
 import { createDraftButtonId, createReviewButtonId } from '../utils/interaction-id.js';
 
-const ORANGE = 0xf59e0b;
-const GREEN = 0x22c55e;
-const RED = 0xef4444;
 const textChunkLength = 900;
 const visibleTextChunks = 4;
 
@@ -19,13 +16,15 @@ function clamp(value: string, limit: number): string {
   if (value.length <= limit) {
     return value;
   }
-  return value.slice(0, Math.max(0, limit - 1)) + '…';
+  return value.slice(0, Math.max(0, limit - messages.content.submission.ellipsis.length)) + messages.content.submission.ellipsis;
 }
 
 function textChunks(value: string, maximumChunks = visibleTextChunks): { chunks: string[]; truncated: boolean } {
   const visibleLimit = textChunkLength * maximumChunks;
   const truncated = value.length > visibleLimit;
-  const visible = truncated ? value.slice(0, visibleLimit - 1) + '…' : value;
+  const visible = truncated
+    ? value.slice(0, visibleLimit - messages.content.submission.ellipsis.length) + messages.content.submission.ellipsis
+    : value;
   const chunks: string[] = [];
   for (let offset = 0; offset < visible.length; offset += textChunkLength) {
     chunks.push(visible.slice(offset, offset + textChunkLength));
@@ -42,14 +41,16 @@ function addReadableTextFields(embed: EmbedBuilder, value: string, maximumChunks
   const { chunks, truncated } = textChunks(trimmed, maximumChunks);
   embed.addFields(
     chunks.map((chunk, index) => ({
-      name: index === 0 ? '📖 Text' : '📖 Text · Fortsetzung ' + (index + 1),
+      name: index === 0
+        ? messages.content.submission.textField
+        : formatMessage(messages.content.submission.textContinuationField, { number: index + 1 }),
       value: chunk
     }))
   );
   if (truncated) {
     embed.addFields({
-      name: '📝 Hinweis',
-      value: 'Dieser Ausschnitt ist gekürzt. Die vollständige Einsendung bleibt sicher gespeichert.'
+      name: messages.content.submission.truncatedField,
+      value: messages.content.submission.truncatedDescription
     });
   }
 }
@@ -67,6 +68,8 @@ export function moderationComponents(
   signingSecret: string,
   disabled = false
 ): ActionRowBuilder<ButtonBuilder>[] {
+  const approveButton = messages.buttons.moderation.approve;
+  const rejectButton = messages.buttons.moderation.reject;
   const approve = createReviewButtonId(
     {
       action: 'approve',
@@ -88,15 +91,15 @@ export function moderationComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(approve)
-        .setStyle(ButtonStyle.Success)
-        .setEmoji('✅')
-        .setLabel('Annehmen')
+        .setStyle(buttonStyle(approveButton.style))
+        .setEmoji(approveButton.emoji)
+        .setLabel(approveButton.label)
         .setDisabled(disabled),
       new ButtonBuilder()
         .setCustomId(reject)
-        .setStyle(ButtonStyle.Danger)
-        .setEmoji('❌')
-        .setLabel('Ablehnen')
+        .setStyle(buttonStyle(rejectButton.style))
+        .setEmoji(rejectButton.emoji)
+        .setLabel(rejectButton.label)
         .setDisabled(disabled)
     )
   ];
@@ -107,23 +110,32 @@ export function moderationMessage(
   signingSecret: string
 ): MessageCreateOptions {
   const body = submissionText(submission);
-  const attachmentLabel = submission.attachments.length === 1 ? 'Datei' : 'Dateien';
+  const attachmentLabel = submission.attachments.length === 1
+    ? messages.content.submission.attachmentOne
+    : messages.content.submission.attachmentMany;
   const embed = new EmbedBuilder()
-    .setColor(ORANGE)
-    .setTitle('🧡 Neue Einsendung · ' + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription('Bitte lies die Einsendung in Ruhe und triff anschließend die Entscheidung.')
+    .setColor(embedColor(messages.colors.orange))
+    .setTitle(formatMessage(messages.content.moderation.newTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }))
+    .setDescription(messages.content.moderation.newDescription)
     .addFields(
-      { name: '🔖 Referenz', value: submission.reference, inline: true },
-      { name: '👤 Eingesendet von', value: submission.authorTag + ' (' + submission.authorId + ')', inline: true },
-      { name: '📎 Anhänge', value: String(submission.attachments.length) + ' ' + attachmentLabel, inline: true }
+      { name: messages.content.moderation.referenceField, value: submission.reference, inline: true },
+      {
+        name: messages.content.moderation.submittedByField,
+        value: formatMessage(messages.content.moderation.submittedByValue, {
+          authorTag: submission.authorTag,
+          authorId: submission.authorId
+        }),
+        inline: true
+      },
+      { name: messages.content.moderation.attachmentsField, value: String(submission.attachments.length) + ' ' + attachmentLabel, inline: true }
     )
-    .setFooter({ text: 'Interne Referenz: ' + submission.id })
+    .setFooter({ text: formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }) })
     .setTimestamp(submission.createdAt);
 
   if (body) {
     addReadableTextFields(embed, body);
   } else {
-    embed.addFields({ name: '📖 Text', value: 'Diese Einsendung besteht aus Dateianhängen.' });
+    embed.addFields({ name: messages.content.submission.textField, value: messages.content.submission.attachmentsOnly });
   }
 
   return {
@@ -141,14 +153,14 @@ export function moderationDecisionEmbed(
   const accepted = decision === 'approved';
   const body = submissionText(submission);
   const embed = new EmbedBuilder()
-    .setColor(accepted ? GREEN : RED)
-    .setTitle((accepted ? '✅ Angenommen · ' : '❌ Abgelehnt · ') + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription(accepted ? 'Die Veröffentlichung wird zuverlässig im Hintergrund vorbereitet.' : 'Die einsendende Person wird privat benachrichtigt.')
+    .setColor(embedColor(accepted ? messages.colors.green : messages.colors.red))
+    .setTitle(formatMessage(accepted ? messages.content.moderation.approvedTitle : messages.content.moderation.rejectedTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }))
+    .setDescription(accepted ? messages.content.moderation.approvedDescription : messages.content.moderation.rejectedDescription)
     .addFields(
-      { name: '🔖 Referenz', value: submission.reference, inline: true },
-      { name: '🛡️ Entschieden von', value: moderatorTag, inline: true }
+      { name: messages.content.moderation.referenceField, value: submission.reference, inline: true },
+      { name: messages.content.moderation.decidedByField, value: moderatorTag, inline: true }
     )
-    .setFooter({ text: 'Interne Referenz: ' + submission.id })
+    .setFooter({ text: formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }) })
     .setTimestamp();
 
   if (body) {
@@ -158,20 +170,20 @@ export function moderationDecisionEmbed(
 }
 
 export function publicMessage(submission: SubmissionDetail): MessageCreateOptions {
-  const title = clamp(submission.title ?? 'Eine neue Einsendung', 240);
+  const title = clamp(submission.title ?? messages.content.submission.publicFallbackTitle, 240);
   const body = submissionText(submission);
   const embed = new EmbedBuilder()
-    .setColor(GREEN)
-    .setTitle('🎄 ' + title)
-    .setAuthor({ name: '✨ Eingesendet von ' + clamp(submission.authorTag, 120) })
-    .setDescription('Viel Freude beim Lesen!')
-    .setFooter({ text: 'Einsendung ' + submission.reference })
+    .setColor(embedColor(messages.colors.green))
+    .setTitle(formatMessage(messages.content.public.title, { title }))
+    .setAuthor({ name: formatMessage(messages.content.public.author, { author: clamp(submission.authorTag, 120) }) })
+    .setDescription(messages.content.public.description)
+    .setFooter({ text: formatMessage(messages.content.public.footer, { reference: submission.reference }) })
     .setTimestamp(submission.createdAt);
 
   if (body) {
     addReadableTextFields(embed, body);
   } else {
-    embed.addFields({ name: '📎 Anhänge', value: 'Diese Einsendung besteht aus Dateianhängen.' });
+    embed.addFields({ name: messages.content.submission.attachmentsField, value: messages.content.submission.attachmentsOnly });
   }
 
   return {
@@ -183,23 +195,24 @@ export function publicMessage(submission: SubmissionDetail): MessageCreateOption
 export type IntakeMessageOptions = Pick<MessageCreateOptions, 'content' | 'embeds' | 'components' | 'allowedMentions'>;
 
 export function startIntakeComponents(): ActionRowBuilder<ButtonBuilder>[] {
+  const { start, history, help } = messages.buttons.home;
   return [
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId('home:start')
-        .setStyle(ButtonStyle.Secondary)
-        .setEmoji('🎁')
-        .setLabel('Neue Einsendung'),
+        .setStyle(buttonStyle(start.style))
+        .setEmoji(start.emoji)
+        .setLabel(start.label),
       new ButtonBuilder()
         .setCustomId('home:history')
-        .setStyle(ButtonStyle.Secondary)
-        .setEmoji('📚')
-        .setLabel('Meine Einsendungen'),
+        .setStyle(buttonStyle(history.style))
+        .setEmoji(history.emoji)
+        .setLabel(history.label),
       new ButtonBuilder()
         .setCustomId('home:help')
-        .setStyle(ButtonStyle.Secondary)
-        .setEmoji('❔')
-        .setLabel('Hilfe')
+        .setStyle(buttonStyle(help.style))
+        .setEmoji(help.emoji)
+        .setLabel(help.label)
     )
   ];
 }
@@ -209,10 +222,10 @@ export function intakeHomeMessage(message: string): IntakeMessageOptions {
   return {
     embeds: [
       new EmbedBuilder()
-        .setColor(ORANGE)
-        .setTitle('📮 Einsendungen ins Märchenland')
+        .setColor(embedColor(messages.colors.orange))
+        .setTitle(messages.content.home.title)
         .setDescription(message)
-        .setFooter({ text: 'Eine Einsendung bleibt privat, bis du sie selbst absendest.' })
+        .setFooter({ text: messages.content.home.footer })
     ],
     components: startIntakeComponents(),
     allowedMentions: { parse: [] }
@@ -240,26 +253,35 @@ export function draftDashboard(
   notice?: string
 ): IntakeMessageOptions {
   const textParts = submission.parts.filter((part) => part.content.trim()).length;
-  const attachmentLabel = submission.attachments.length === 1 ? 'Datei' : 'Dateien';
-  const textLabel = textParts === 1 ? 'Textabschnitt' : 'Textabschnitte';
+  const attachmentLabel = submission.attachments.length === 1
+    ? messages.content.submission.attachmentOne
+    : messages.content.submission.attachmentMany;
+  const textLabel = textParts === 1
+    ? messages.content.submission.textPartOne
+    : messages.content.submission.textPartMany;
   const hasMaterial = textParts > 0 || submission.attachments.length > 0;
   const embed = new EmbedBuilder()
-    .setColor(ORANGE)
-    .setTitle('🧡 Dein Entwurf')
+    .setColor(embedColor(messages.colors.orange))
+    .setTitle(messages.content.intake.dashboard.title)
     .setDescription(
       notice
-        ? notice + '\n\nAlles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.'
-        : 'Alles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.'
+        ? formatMessage(messages.content.intake.dashboard.descriptionWithNotice, { notice })
+        : messages.content.intake.dashboard.description
     )
     .addFields(
-      { name: '✏️ Titel', value: clamp(submission.title ?? 'Ohne Titel', 180) },
+      { name: messages.content.intake.dashboard.titleField, value: clamp(submission.title ?? messages.content.submission.untitled, 180) },
       {
-        name: '📦 Inhalt',
-        value: String(textParts) + ' ' + textLabel + ' · ' + submission.attachments.length + ' ' + attachmentLabel
+        name: messages.content.intake.dashboard.contentField,
+        value: formatMessage(messages.content.intake.dashboard.contentValue, {
+          textParts,
+          textLabel,
+          attachments: submission.attachments.length,
+          attachmentLabel
+        })
       },
-      { name: '✨ Nächster Schritt', value: 'Text ergänzen, Dateien senden oder deinen vorhandenen Text direkt bearbeiten.' }
+      { name: messages.content.intake.dashboard.nextField, value: messages.content.intake.dashboard.nextValue }
     )
-    .setFooter({ text: '💡 Erst die Vorschau prüfen, dann absenden.' });
+    .setFooter({ text: messages.content.intake.dashboard.footer });
 
   return {
     embeds: [embed],
@@ -267,38 +289,38 @@ export function draftDashboard(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(draftButton('rename', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('✏️')
-          .setLabel('Titel ändern'),
+          .setStyle(buttonStyle(messages.buttons.draft.rename.style))
+          .setEmoji(messages.buttons.draft.rename.emoji)
+          .setLabel(messages.buttons.draft.rename.label),
         new ButtonBuilder()
           .setCustomId(draftButton('addText', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('📝')
-          .setLabel('Text ergänzen'),
+          .setStyle(buttonStyle(messages.buttons.draft.addText.style))
+          .setEmoji(messages.buttons.draft.addText.emoji)
+          .setLabel(messages.buttons.draft.addText.label),
         new ButtonBuilder()
           .setCustomId(draftButton('editText', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('🖊️')
-          .setLabel('Text bearbeiten')
+          .setStyle(buttonStyle(messages.buttons.draft.editText.style))
+          .setEmoji(messages.buttons.draft.editText.emoji)
+          .setLabel(messages.buttons.draft.editText.label)
           .setDisabled(textParts === 0),
         new ButtonBuilder()
           .setCustomId(draftButton('addFiles', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('📎')
-          .setLabel('Dateien senden'),
+          .setStyle(buttonStyle(messages.buttons.draft.addFiles.style))
+          .setEmoji(messages.buttons.draft.addFiles.emoji)
+          .setLabel(messages.buttons.draft.addFiles.label),
         new ButtonBuilder()
           .setCustomId(draftButton('preview', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('👀')
-          .setLabel('Vorschau')
+          .setStyle(buttonStyle(messages.buttons.draft.preview.style))
+          .setEmoji(messages.buttons.draft.preview.emoji)
+          .setLabel(messages.buttons.draft.preview.label)
           .setDisabled(!hasMaterial)
       ),
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(draftButton('cancel', submission, signingSecret))
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('🗑️')
-          .setLabel('Entwurf verwerfen')
+          .setStyle(buttonStyle(messages.buttons.draft.cancel.style))
+          .setEmoji(messages.buttons.draft.cancel.emoji)
+          .setLabel(messages.buttons.draft.cancel.label)
       )
     ],
     allowedMentions: { parse: [] }
@@ -307,17 +329,19 @@ export function draftDashboard(
 
 export function draftPreview(submission: SubmissionDetail, signingSecret: string): IntakeMessageOptions {
   const body = submissionText(submission);
-  const attachmentNames = submission.attachments.map((attachment) => '• ' + attachment.safeName).join('\n');
+  const attachmentNames = submission.attachments
+    .map((attachment) => messages.content.submission.attachmentBullet + ' ' + attachment.safeName)
+    .join('\n');
   const embed = new EmbedBuilder()
-    .setColor(ORANGE)
-    .setTitle('👀 Vorschau · ' + clamp(submission.title ?? 'Ohne Titel', 220))
-    .setDescription('So sieht die Einsendung für das Team aus. Du kannst jederzeit zurückgehen und etwas ändern.')
-    .setFooter({ text: '📨 Erst mit „Jetzt einsenden“ geht die Einsendung an das Team.' });
+    .setColor(embedColor(messages.colors.orange))
+    .setTitle(formatMessage(messages.content.intake.preview.title, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }))
+    .setDescription(messages.content.intake.preview.description)
+    .setFooter({ text: messages.content.intake.preview.footer });
   if (body) {
     addReadableTextFields(embed, body);
   }
   if (attachmentNames) {
-    embed.addFields({ name: '📎 Anhänge', value: clamp(attachmentNames, 900) });
+    embed.addFields({ name: messages.content.submission.attachmentsField, value: clamp(attachmentNames, 900) });
   }
 
   return {
@@ -326,18 +350,19 @@ export function draftPreview(submission: SubmissionDetail, signingSecret: string
       new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(draftButton('back', submission, signingSecret))
-          .setStyle(ButtonStyle.Secondary)
-          .setLabel('Zurück zum Bearbeiten'),
+          .setStyle(buttonStyle(messages.buttons.draft.back.style))
+          .setEmoji(messages.buttons.draft.back.emoji)
+          .setLabel(messages.buttons.draft.back.label),
         new ButtonBuilder()
           .setCustomId(draftButton('submit', submission, signingSecret))
-          .setStyle(ButtonStyle.Success)
-          .setEmoji('📨')
-          .setLabel('Jetzt einsenden'),
+          .setStyle(buttonStyle(messages.buttons.draft.submit.style))
+          .setEmoji(messages.buttons.draft.submit.emoji)
+          .setLabel(messages.buttons.draft.submit.label),
         new ButtonBuilder()
           .setCustomId(draftButton('cancel', submission, signingSecret))
-          .setStyle(ButtonStyle.Danger)
-          .setEmoji('🗑️')
-          .setLabel('Entwurf verwerfen')
+          .setStyle(buttonStyle(messages.buttons.draft.cancel.style))
+          .setEmoji(messages.buttons.draft.cancel.emoji)
+          .setLabel(messages.buttons.draft.cancel.label)
       )
     ],
     allowedMentions: { parse: [] }

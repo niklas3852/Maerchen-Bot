@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 
 import type { Submission, SubmissionAttachment, SubmissionDetail, SubmissionPart } from '../domain/submission.js';
 import type { DraftStage, JobType, SubmissionStatus } from '../domain/submission.js';
+import { formatMessage, messages } from '../config/messages.js';
 import { ConflictError, UserFacingError } from '../domain/errors.js';
 import { Database } from './database.js';
 
@@ -198,7 +199,7 @@ export class SubmissionRepository {
         [input.authorId]
       );
       if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
-        throw new UserFacingError('Du hast das tägliche Einsendungslimit erreicht. Bitte versuche es morgen erneut.');
+        throw new UserFacingError(messages.content.errors.dailyLimit);
       }
 
       const created = await client.query<SubmissionRow>(
@@ -224,7 +225,7 @@ export class SubmissionRepository {
     return this.database.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [input.authorId]);
       if (input.content.length > input.maxCharacters) {
-        throw new UserFacingError('Die Einsendung ist zu lang. Bitte kürze den Text und sende ihn erneut.');
+        throw new UserFacingError(messages.content.errors.submissionTooLong);
       }
       const existing = await client.query<SubmissionRow>(
         'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
@@ -258,7 +259,7 @@ export class SubmissionRepository {
         [input.authorId]
       );
       if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
-        throw new UserFacingError('Du hast das tägliche Einsendungslimit erreicht. Bitte versuche es morgen erneut.');
+        throw new UserFacingError(messages.content.errors.dailyLimit);
       }
 
       const created = await client.query<SubmissionRow>(
@@ -367,7 +368,7 @@ export class SubmissionRepository {
         [authorId]
       );
       if (Number(recent.rows[0]?.count ?? 0) >= maximumPerMinute) {
-        throw new UserFacingError('Bitte sende Nachrichten etwas langsamer und versuche es in einer Minute erneut.');
+        throw new UserFacingError(messages.content.errors.messageRateLimit);
       }
 
       await client.query(
@@ -403,7 +404,7 @@ export class SubmissionRepository {
       [title, submissionId, authorId]
     );
     if (result.rowCount !== 1) {
-      throw new ConflictError('Der Entwurf ist nicht mehr im erwarteten Zustand.');
+      throw new ConflictError(messages.content.errors.draftUnexpectedState);
     }
     return submissionFromRow(result.rows[0]!);
   }
@@ -414,7 +415,7 @@ export class SubmissionRepository {
       [title, submissionId, authorId]
     );
     if (result.rowCount !== 1) {
-      throw new ConflictError('Der Entwurf ist nicht mehr offen.');
+      throw new ConflictError(messages.content.errors.draftNotOpen);
     }
     return submissionFromRow(result.rows[0]!);
   }
@@ -434,7 +435,7 @@ export class SubmissionRepository {
         [submissionId, authorId]
       );
       if (locked.rowCount !== 1) {
-        throw new ConflictError('Der Entwurf ist nicht mehr offen.');
+        throw new ConflictError(messages.content.errors.draftNotOpen);
       }
 
       const duplicate = await client.query<{ submission_id: string }>(
@@ -445,7 +446,7 @@ export class SubmissionRepository {
         if (duplicate.rows[0]!.submission_id === submissionId) {
           return 'already_processed';
         }
-        throw new ConflictError('Diese Nachricht wurde bereits einer anderen Einsendung zugeordnet.');
+        throw new ConflictError(messages.content.errors.messageAlreadyAssigned);
       }
 
       const existing = await client.query<{ total: string; ordinal: number }>(
@@ -454,7 +455,7 @@ export class SubmissionRepository {
       );
       const aggregate = existing.rows[0]!;
       if (Number(aggregate.total) + content.length > maxCharacters) {
-        throw new UserFacingError('Die Einsendung ist zu lang. Bitte kürze den Text und sende ihn erneut.');
+        throw new UserFacingError(messages.content.errors.submissionTooLong);
       }
 
       const existingAttachments = await client.query<{ count: string }>(
@@ -462,7 +463,7 @@ export class SubmissionRepository {
         [submissionId]
       );
       if (Number(existingAttachments.rows[0]?.count ?? 0) + attachments.length > maxAttachments) {
-        throw new UserFacingError('Eine Einsendung darf höchstens ' + maxAttachments + ' Dateien enthalten.');
+        throw new UserFacingError(formatMessage(messages.content.errors.tooManyAttachments, { maxFiles: maxAttachments }));
       }
 
       await client.query(
@@ -525,7 +526,7 @@ export class SubmissionRepository {
         [partId, authorId]
       );
       if (partResult.rowCount !== 1) {
-        throw new ConflictError('Dieser Textabschnitt kann nicht mehr bearbeitet werden.');
+        throw new ConflictError(messages.content.intake.textNoLongerEditable);
       }
 
       const part = partResult.rows[0]!;
@@ -535,7 +536,7 @@ export class SubmissionRepository {
       );
       const newTotal = Number(totalResult.rows[0]?.total ?? 0) - part.content.length + content.length;
       if (newTotal > maxCharacters) {
-        throw new UserFacingError('Die Einsendung wäre damit zu lang. Bitte kürze den Text etwas.');
+        throw new UserFacingError(messages.content.errors.textWouldBeTooLong);
       }
 
       await client.query('UPDATE submission_parts SET content = $1 WHERE id = $2', [content, part.id]);
@@ -576,7 +577,7 @@ export class SubmissionRepository {
       );
       const current = locked.rows[0];
       if (!current || current.status !== 'DRAFT' || current.draft_stage !== 'CONTENT' || !current.title) {
-        throw new ConflictError('Diese Einsendung kann nicht mehr abgeschickt werden.');
+        throw new ConflictError(messages.content.errors.submissionCannotBeSent);
       }
 
       const material = await client.query<{ parts: string; attachments: string }>(
@@ -584,7 +585,7 @@ export class SubmissionRepository {
         [submissionId]
       );
       if (Number(material.rows[0]?.parts ?? 0) + Number(material.rows[0]?.attachments ?? 0) === 0) {
-        throw new UserFacingError('Bitte sende zuerst Text oder mindestens eine erlaubte Datei.');
+        throw new UserFacingError(messages.content.errors.submissionNeedsMaterial);
       }
 
       const transitioned = await client.query<SubmissionRow>(
@@ -817,8 +818,8 @@ export class SubmissionRepository {
       await client.query('DELETE FROM attachments WHERE submission_id = $1', [submissionId]);
       await client.query('DELETE FROM submission_parts WHERE submission_id = $1', [submissionId]);
       await client.query(
-        "UPDATE submissions SET title = NULL, author_tag = 'Gelöschte Einsendung', content_purged_at = NOW(), updated_at = NOW() WHERE id = $1",
-        [submissionId]
+        'UPDATE submissions SET title = NULL, author_tag = $1, content_purged_at = NOW(), updated_at = NOW() WHERE id = $2',
+        [messages.content.submission.purgedAuthor, submissionId]
       );
       await this.audit(client, submissionId, 'SYSTEM', null, 'CONTENT_PURGED', {});
       return true;

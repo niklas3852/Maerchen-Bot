@@ -1,7 +1,6 @@
 import {
   ActionRowBuilder,
   ButtonBuilder,
-  ButtonStyle,
   EmbedBuilder,
   type ButtonInteraction,
   type Message,
@@ -9,6 +8,7 @@ import {
 } from 'discord.js';
 
 import type { AppConfig } from '../../config/env.js';
+import { buttonStyle, embedColor, formatMessage, messages } from '../../config/messages.js';
 import type { SubmissionHistoryPage, SubmissionRepository } from '../../db/repository.js';
 import type { Submission, SubmissionStatus } from '../../domain/submission.js';
 import { startIntakeComponents } from '../../discord/messages.js';
@@ -26,46 +26,38 @@ type DirectCommand = 'help' | 'history' | null;
 
 function parseCommand(text: string): DirectCommand {
   const normalized = text.trim().toLowerCase();
-  if (['!hilfe', '/hilfe', '!help', '/help'].includes(normalized)) {
+  if (
+    [...messages.commands.help.directAliases, ...messages.commands.helpEnglish.directAliases]
+      .map((command) => command.toLowerCase())
+      .includes(normalized)
+  ) {
     return 'help';
   }
-  if (
-    ['!einsendungen', '/einsendungen', '!meine-einsendungen', '/meine-einsendungen'].includes(
-      normalized
-    )
-  ) {
+  if (messages.commands.history.directAliases.map((command) => command.toLowerCase()).includes(normalized)) {
     return 'history';
   }
   return null;
 }
 
 function statusLabel(status: SubmissionStatus): string {
-  const labels: Record<SubmissionStatus, string> = {
-    DRAFT: '📝 Entwurf',
-    IN_REVIEW: '🕐 In Prüfung',
-    APPROVED: '✅ Angenommen – Veröffentlichung geplant',
-    REJECTED: '❌ Abgelehnt',
-    PUBLISHING: '📨 Angenommen – wird veröffentlicht',
-    PUBLISHED: '🎄 Veröffentlicht',
-    PUBLISH_FAILED: '⚠️ Angenommen – Veröffentlichung wird geprüft',
-    CANCELLED: '🗑️ Abgebrochen',
-    EXPIRED: '⌛ Entwurf abgelaufen'
-  };
-  return labels[status];
+  return messages.content.history.status[status];
 }
 
 function compactTitle(submission: Submission): string {
-  const title = submission.title?.trim() || 'Ohne Titel';
-  return title.length > 80 ? title.slice(0, 79) + '…' : title;
+  const title = submission.title?.trim() || messages.content.submission.untitled;
+  return title.length > 80
+    ? title.slice(0, 80 - messages.content.submission.ellipsis.length) + messages.content.submission.ellipsis
+    : title;
 }
 
 function historyLine(submission: Submission): string {
   const date = Math.floor(submission.createdAt.getTime() / 1_000);
-  return [
-    '**' + submission.reference + '** — ' + statusLabel(submission.status),
-    compactTitle(submission),
-    '<t:' + date + ':d>'
-  ].join('\n');
+  return formatMessage(messages.content.history.entry, {
+    reference: submission.reference,
+    status: statusLabel(submission.status),
+    title: compactTitle(submission),
+    date: '<t:' + date + ':d>'
+  });
 }
 
 function historyComponents(
@@ -80,17 +72,21 @@ function historyComponents(
 
   const previousPage = Math.max(1, currentPage - 1);
   const nextPage = Math.min(totalPages, currentPage + 1);
+  const previous = messages.buttons.history.previous;
+  const next = messages.buttons.history.next;
   return [
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: previousPage }, secret))
-        .setLabel('Zurück')
-        .setStyle(ButtonStyle.Secondary)
+        .setLabel(previous.label)
+        .setEmoji(previous.emoji)
+        .setStyle(buttonStyle(previous.style))
         .setDisabled(currentPage <= 1),
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: nextPage }, secret))
-        .setLabel('Weiter')
-        .setStyle(ButtonStyle.Secondary)
+        .setLabel(next.label)
+        .setEmoji(next.emoji)
+        .setStyle(buttonStyle(next.style))
         .setDisabled(currentPage >= totalPages)
     )
   ];
@@ -109,9 +105,9 @@ export function historyMessage(
     return {
       embeds: [
         new EmbedBuilder()
-          .setColor(0xf59e0b)
-          .setTitle('📚 Deine Einsendungen')
-          .setDescription('Du hast bisher noch keine Einsendungen erstellt. Mit „Neue Einsendung“ geht es los.')
+          .setColor(embedColor(messages.colors.orange))
+          .setTitle(messages.content.history.title)
+          .setDescription(messages.content.history.emptyDescription)
       ],
       components: startIntakeComponents(),
       allowedMentions: { parse: [] }
@@ -119,10 +115,10 @@ export function historyMessage(
   }
 
   const embed = new EmbedBuilder()
-    .setColor(0xf59e0b)
-    .setTitle('📚 Deine Einsendungen')
+    .setColor(embedColor(messages.colors.orange))
+    .setTitle(messages.content.history.title)
     .setDescription(history.items.map(historyLine).join('\n\n'))
-    .setFooter({ text: 'Seite ' + page + ' von ' + totalPages + ' · ' + history.total + ' Einsendungen' });
+    .setFooter({ text: formatMessage(messages.content.history.footer, { page, totalPages, total: history.total }) });
 
   return {
     embeds: [embed],
@@ -135,17 +131,10 @@ export function helpMessage(): CommonMessageOptions {
   return {
     embeds: [
       new EmbedBuilder()
-        .setColor(0xf59e0b)
-        .setTitle('✨ Hilfe für Einsendungen')
-        .setDescription(
-          [
-            '🎁 **Neue Einsendung** — direkt per Button beginnen',
-            '📚 **!einsendungen** oder **/einsendungen** — Status und Übersicht ansehen',
-            '❔ **!hilfe** oder **/help** — diese Übersicht anzeigen',
-            '🗑️ **!abbrechen** — deinen aktuellen Entwurf verwerfen'
-          ].join('\n')
-        )
-        .setFooter({ text: 'Sende Inhalte und erlaubte Dateien erst nach dem Titel.' })
+        .setColor(embedColor(messages.colors.orange))
+        .setTitle(messages.content.history.helpTitle)
+        .setDescription(messages.content.history.helpDescription)
+        .setFooter({ text: messages.content.history.helpFooter })
     ],
     components: startIntakeComponents(),
     allowedMentions: { parse: [] }
@@ -198,7 +187,7 @@ export async function handleHistoryButton(
   const payload = parseHistoryButtonId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || payload.authorId !== interaction.user.id) {
     await interaction.reply({
-      content: 'Diese Übersicht gehört nicht zu deinem Account.',
+      content: messages.content.intake.actionInvalid,
       ephemeral: true
     });
     return true;

@@ -3,6 +3,7 @@ import net from 'node:net';
 import type pino from 'pino';
 
 import type { AppConfig } from '../config/env.js';
+import { messages } from '../config/messages.js';
 import { UserFacingError } from '../domain/errors.js';
 
 export class ClamAvScanner {
@@ -50,7 +51,7 @@ export class ClamAvScanner {
           return;
         }
         if (verdict.includes('FOUND')) {
-          reject(new UserFacingError('Die Datei wurde aus Sicherheitsgründen nicht angenommen.'));
+          reject(new UserFacingError(messages.content.errors.fileRejected));
           return;
         }
         reject(new Error('ClamAV returned an invalid response.'));

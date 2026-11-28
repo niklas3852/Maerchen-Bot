@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type pino from 'pino';
 
 import type { AppConfig } from '../../config/env.js';
+import { formatMessage, messages } from '../../config/messages.js';
 import type { ClaimedJob, SubmissionRepository } from '../../db/repository.js';
 import { moderationMessage, publicMessage } from '../../discord/messages.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
@@ -131,7 +132,7 @@ export class PublicationWorker {
     }
 
     const channel = await this.textChannel(this.config.moderationChannelId);
-    const recovered = await this.findExistingMessage(channel, 'Interne Referenz: ' + submission.id);
+    const recovered = await this.findExistingMessage(channel, submission.id);
     if (recovered) {
       await this.repository.recordModerationMessage(submission.id, recovered.id);
       return;
@@ -159,8 +160,7 @@ export class PublicationWorker {
     }
 
     const channel = await this.textChannel(this.config.publicChannelId);
-    const marker = 'Einsendung ' + submission.reference;
-    const recovered = await this.findExistingMessage(channel, marker);
+    const recovered = await this.findExistingMessage(channel, submission.reference);
     if (recovered) {
       await this.repository.markPublished(submission.id, recovered.id);
       await this.notifyAccepted(submission);
@@ -178,8 +178,7 @@ export class PublicationWorker {
   private async notifyAccepted(submission: SubmissionDetail): Promise<void> {
     const user = await this.client.users.fetch(submission.authorId);
     await user.send({
-      content:
-        'Deine Einsendung ' + submission.reference + ' wurde veröffentlicht. Vielen Dank fürs Mitmachen!',
+      content: formatMessage(messages.content.notifications.accepted, { reference: submission.reference }),
       allowedMentions: { parse: [] }
     });
   }
@@ -191,8 +190,7 @@ export class PublicationWorker {
     }
     const user = await this.client.users.fetch(submission.authorId);
     await user.send({
-      content:
-        'Deine Einsendung ' + submission.reference + ' wurde leider nicht veröffentlicht. Danke, dass du mitgemacht hast.',
+      content: formatMessage(messages.content.notifications.rejected, { reference: submission.reference }),
       allowedMentions: { parse: [] }
     });
   }

@@ -1,6 +1,7 @@
 import { ButtonStyle } from 'discord.js';
 import { describe, expect, it } from 'vitest';
 
+import { embedColor, messages } from '../src/config/messages.js';
 import { draftDashboard, draftPreview, intakeHomeMessage, moderationMessage, publicMessage } from '../src/discord/messages.js';
 import { helpMessage, historyMessage } from '../src/modules/intake/history.js';
 import type { SubmissionDetail } from '../src/domain/submission.js';
@@ -43,22 +44,22 @@ describe('Discord message presentation', () => {
     const dashboardButtons = dashboard.components!.flatMap((row) => row.toJSON().components);
     const previewButtons = preview.components!.flatMap((row) => row.toJSON().components);
 
-    expect(dashboard.embeds![0]!.toJSON().color).toBe(0xf59e0b);
+    expect(dashboard.embeds![0]!.toJSON().color).toBe(embedColor(messages.colors.orange));
     expect(dashboardButtons.filter((button) => button.style !== ButtonStyle.Danger).every((button) => button.style === ButtonStyle.Secondary)).toBe(true);
-    expect(previewButtons.find((button) => button.label === 'Jetzt einsenden')?.style).toBe(ButtonStyle.Success);
-    expect(previewButtons.find((button) => button.label === 'Entwurf verwerfen')?.style).toBe(ButtonStyle.Danger);
+    expect(previewButtons.find((button) => button.label === messages.buttons.draft.submit.label)?.style).toBe(ButtonStyle.Success);
+    expect(previewButtons.find((button) => button.label === messages.buttons.draft.cancel.label)?.style).toBe(ButtonStyle.Danger);
     expect([...dashboardButtons, ...previewButtons].every((button) => (button.custom_id?.length ?? 0) <= 100)).toBe(true);
-    expect(previewButtons.find((button) => button.label === 'Zurück zum Bearbeiten')?.emoji).toBeUndefined();
+    expect(previewButtons.find((button) => button.label === messages.buttons.draft.back.label)?.emoji?.name).toBe(messages.buttons.draft.back.emoji);
   });
 
   it('keeps long text readable and within Discord embed field limits', () => {
-    const messages = [moderationMessage(submission, secret), publicMessage(submission), draftPreview(submission, secret)];
+    const renderedMessages = [moderationMessage(submission, secret), publicMessage(submission), draftPreview(submission, secret)];
 
-    for (const message of messages) {
+    for (const message of renderedMessages) {
       const embed = message.embeds![0]!.toJSON();
-      expect([0xf59e0b, 0x22c55e, 0xef4444]).toContain(embed.color);
+      expect([messages.colors.orange, messages.colors.green, messages.colors.red].map(embedColor)).toContain(embed.color);
       expect(embed.fields?.every((field) => field.value.length <= 1_024)).toBe(true);
-      expect(embed.fields?.some((field) => field.name.startsWith('📖 Text'))).toBe(true);
+      expect(embed.fields?.some((field) => field.name.startsWith(messages.content.submission.textField))).toBe(true);
     }
   });
 
@@ -68,8 +69,8 @@ describe('Discord message presentation', () => {
 
     for (const screen of screens) {
       expect(screen.embeds).toHaveLength(1);
-      expect(screen.embeds![0]!.toJSON().color).toBe(0xf59e0b);
-      expect(screen.components!.flatMap((row) => row.toJSON().components).some((button) => button.label === 'Neue Einsendung')).toBe(true);
+      expect(screen.embeds![0]!.toJSON().color).toBe(embedColor(messages.colors.orange));
+      expect(screen.components!.flatMap((row) => row.toJSON().components).some((button) => button.label === messages.buttons.home.start.label)).toBe(true);
     }
   });
 });

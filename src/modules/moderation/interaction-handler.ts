@@ -2,6 +2,7 @@ import type { ButtonInteraction, GuildMember } from 'discord.js';
 import type pino from 'pino';
 
 import type { AppConfig } from '../../config/env.js';
+import { formatMessage, messages } from '../../config/messages.js';
 import type { SubmissionRepository } from '../../db/repository.js';
 import { moderationComponents, moderationDecisionEmbed } from '../../discord/messages.js';
 import { parseReviewButtonId } from '../../utils/interaction-id.js';
@@ -26,32 +27,32 @@ export async function handleModerationButton(
 
   const payload = parseReviewButtonId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || !interaction.inGuild()) {
-    await interaction.reply({ content: 'Ungültige Moderationsaktion.', ephemeral: true });
+    await interaction.reply({ content: messages.content.moderation.invalidAction, ephemeral: true });
     return true;
   }
   if (
     interaction.guildId !== dependencies.config.discordGuildId ||
     interaction.channelId !== dependencies.config.moderationChannelId
   ) {
-    await interaction.reply({ content: 'Diese Aktion ist nur im Moderationskanal erlaubt.', ephemeral: true });
+    await interaction.reply({ content: messages.content.moderation.wrongChannel, ephemeral: true });
     return true;
   }
 
   await interaction.deferReply({ ephemeral: true });
   const guild = interaction.guild;
   if (!guild) {
-    await interaction.editReply('Der Server konnte nicht aufgelöst werden.');
+    await interaction.editReply(messages.content.moderation.guildMissing);
     return true;
   }
   const member = await guild.members.fetch(interaction.user.id);
   if (!hasModeratorRole(member, dependencies.config.moderatorRoleIds)) {
-    await interaction.editReply('Du hast keine Berechtigung, Einsendungen zu moderieren.');
+    await interaction.editReply(messages.content.moderation.unauthorized);
     return true;
   }
 
   const detail = await dependencies.repository.getDetail(payload.submissionId);
   if (!detail || detail.moderationMessageId !== interaction.message.id) {
-    await interaction.editReply('Diese Moderationskarte ist nicht mehr gültig.');
+    await interaction.editReply(messages.content.moderation.cardInvalid);
     return true;
   }
 
@@ -63,7 +64,7 @@ export async function handleModerationButton(
     moderatorTag: interaction.user.tag
   });
   if (decision.kind === 'stale') {
-    await interaction.editReply('Diese Einsendung wurde bereits entschieden oder die Karte ist veraltet.');
+    await interaction.editReply(messages.content.moderation.stale);
     return true;
   }
 
@@ -92,12 +93,12 @@ export async function handleModerationButton(
   }
 
   const confirmation = payload.action === 'approve'
-      ? 'Angenommen. Die Veröffentlichung wird jetzt zuverlässig im Hintergrund ausgeführt.'
-      : 'Abgelehnt. Die einsendende Person wird benachrichtigt.';
+      ? messages.content.moderation.approvedConfirmation
+      : messages.content.moderation.rejectedConfirmation;
   await interaction.editReply(
     cardUpdated
       ? confirmation
-      : confirmation + ' Die Entscheidung wurde gespeichert; die Moderationskarte konnte nur nicht aktualisiert werden.'
+      : formatMessage(messages.content.moderation.cardUpdateFailed, { confirmation })
   );
   return true;
 }

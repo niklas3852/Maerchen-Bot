@@ -1,0 +1,204 @@
+{
+  "version": 1,
+  "colors": {
+    "orange": "#F59E0B",
+    "green": "#22C55E",
+    "red": "#EF4444"
+  },
+  "commands": {
+    "start": { "name": "start", "description": "Eine neue Einsendung beginnen", "directAliases": ["!start", "/start", "start", "!einsenden", "/einsenden", "einsenden"] },
+    "help": { "name": "hilfe", "description": "Hilfe und verfügbare Befehle anzeigen", "directAliases": ["!hilfe", "/hilfe"] },
+    "helpEnglish": { "name": "help", "description": "Help and available commands", "directAliases": ["!help", "/help"] },
+    "history": { "name": "einsendungen", "description": "Eigene Einsendungen und ihren Status ansehen", "directAliases": ["!einsendungen", "/einsendungen", "!meine-einsendungen", "/meine-einsendungen"] },
+    "cancel": { "name": "abbrechen", "description": "Den aktuellen Entwurf löschen", "directAliases": ["!abbrechen", "/abbrechen", "abbrechen", "!cancel", "/cancel", "cancel"] }
+  },
+  "buttons": {
+    "home": {
+      "start": { "label": "Neue Einsendung", "emoji": "🎁", "style": "secondary" },
+      "history": { "label": "Meine Einsendungen", "emoji": "📚", "style": "secondary" },
+      "help": { "label": "Hilfe", "emoji": "❔", "style": "secondary" }
+    },
+    "history": {
+      "previous": { "label": "Zurück", "emoji": "◀️", "style": "secondary" },
+      "next": { "label": "Weiter", "emoji": "▶️", "style": "secondary" }
+    },
+    "moderation": {
+      "approve": { "label": "Annehmen", "emoji": "✅", "style": "success" },
+      "reject": { "label": "Ablehnen", "emoji": "❌", "style": "danger" }
+    },
+    "draft": {
+      "rename": { "label": "Titel ändern", "emoji": "✏️", "style": "secondary" },
+      "addText": { "label": "Text ergänzen", "emoji": "📝", "style": "secondary" },
+      "editText": { "label": "Text bearbeiten", "emoji": "🖊️", "style": "secondary" },
+      "addFiles": { "label": "Dateien senden", "emoji": "📎", "style": "secondary" },
+      "preview": { "label": "Vorschau", "emoji": "👀", "style": "secondary" },
+      "cancel": { "label": "Entwurf verwerfen", "emoji": "🗑️", "style": "danger" },
+      "back": { "label": "Zurück zum Bearbeiten", "emoji": "◀️", "style": "secondary" },
+      "submit": { "label": "Jetzt einsenden", "emoji": "📨", "style": "success" }
+    }
+  },
+  "modals": {
+    "start": {
+      "title": "Neue Einsendung",
+      "titleField": { "label": "Titel", "placeholder": "Wie soll deine Einsendung heißen?" },
+      "contentField": { "label": "Text (optional)", "placeholder": "Du kannst deinen Text auch später in mehreren Nachrichten schicken." }
+    },
+    "rename": {
+      "title": "Titel ändern",
+      "titleField": { "label": "Titel", "placeholder": "Neuen Titel eingeben" }
+    },
+    "addText": {
+      "title": "Text ergänzen",
+      "contentField": { "label": "Dein Text", "placeholder": "Du kannst weitere Abschnitte später genauso ergänzen." }
+    },
+    "editText": { "title": "Text bearbeiten", "contentField": "Dein Text" }
+  },
+  "content": {
+    "submission": {
+      "untitled": "Ohne Titel",
+      "publicFallbackTitle": "Eine neue Einsendung",
+      "attachmentOne": "Datei",
+      "attachmentMany": "Dateien",
+      "textPartOne": "Textabschnitt",
+      "textPartMany": "Textabschnitte",
+      "textField": "📖 Text",
+      "textContinuationField": "📖 Text · Fortsetzung {{number}}",
+      "truncatedField": "📝 Hinweis",
+      "truncatedDescription": "Dieser Ausschnitt ist gekürzt. Die vollständige Einsendung bleibt sicher gespeichert.",
+      "attachmentsField": "📎 Anhänge",
+      "attachmentsOnly": "Diese Einsendung besteht aus Dateianhängen.",
+      "attachmentBullet": "•",
+      "ellipsis": "…",
+      "unnamedAttachment": "Anhang",
+      "purgedAuthor": "Gelöschte Einsendung"
+    },
+    "home": {
+      "title": "📮 Einsendungen ins Märchenland",
+      "footer": "Eine Einsendung bleibt privat, bis du sie selbst absendest."
+    },
+    "intake": {
+      "welcome": "Willkommen beim Märchenland. Mit „Neue Einsendung“ geht es Schritt für Schritt los. Deine Beiträge bleiben ein Entwurf, bis du sie am Ende selbst bestätigst.",
+      "startHint": "Klicke auf „Neue Einsendung“, dann trägst du Titel und auf Wunsch den ersten Text direkt ein.",
+      "titleLegacyInvalid": "⚠️ Für diesen älteren Entwurf brauche ich noch einen Titel mit höchstens 180 Zeichen.",
+      "inReviewHint": "Diese Einsendung ist bereits unterwegs. Über „Meine Einsendungen“ siehst du jederzeit den aktuellen Stand.",
+      "tooManyFiles": "⚠️ In einer Einsendung sind höchstens {{maxFiles}} Dateien möglich.",
+      "attachmentPrompt": "📎 Schick Bilder oder PDFs jetzt einfach als normale Nachricht hier in den Chat.",
+      "dashboard": {
+        "title": "🧡 Dein Entwurf",
+        "description": "Alles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.",
+        "descriptionWithNotice": "{{notice}}\n\nAlles bleibt privat, bis du es mit „Jetzt einsenden“ selbst an das Team schickst.",
+        "titleField": "✏️ Titel",
+        "contentField": "📦 Inhalt",
+        "contentValue": "{{textParts}} {{textLabel}} · {{attachments}} {{attachmentLabel}}",
+        "nextField": "✨ Nächster Schritt",
+        "nextValue": "Text ergänzen, Dateien senden oder deinen vorhandenen Text direkt bearbeiten.",
+        "footer": "💡 Erst die Vorschau prüfen, dann absenden."
+      },
+      "preview": {
+        "title": "👀 Vorschau · {{title}}",
+        "description": "So sieht die Einsendung für das Team aus. Du kannst jederzeit zurückgehen und etwas ändern.",
+        "footer": "📨 Erst mit „Jetzt einsenden“ geht die Einsendung an das Team."
+      },
+      "textEditor": {
+        "title": "🖊️ Text bearbeiten",
+        "description": "Wähle den Abschnitt aus, den du ändern möchtest.",
+        "selectorPlaceholder": "Textabschnitt auswählen",
+        "optionLabel": "Abschnitt {{ordinal}} · {{excerpt}}",
+        "optionDescription": "{{characters}} Zeichen"
+      },
+      "draftUnavailable": "Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.",
+      "noEditableText": "Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.",
+      "submittedForReview": "📨 Diese Einsendung ist bereits sicher beim Team und wird geprüft.",
+      "actionInvalid": "Diese Entwurfsaktion ist nicht mehr gültig. Bitte öffne deinen Entwurf erneut.",
+      "textSelectInvalid": "Diese Textauswahl ist nicht mehr gültig.",
+      "textNoLongerEditable": "Dieser Textabschnitt kann nicht mehr bearbeitet werden.",
+      "modalInvalid": "Dieses Formular ist nicht mehr gültig.",
+      "textInvalid": "Bitte gib einen Text mit höchstens 4.000 Zeichen ein.",
+      "titleInvalid": "Bitte gib einen Titel mit höchstens 180 Zeichen ein.",
+      "draftMissing": "Der Entwurf konnte nicht mehr gefunden werden.",
+      "privateChatMissing": "Der private Chat konnte nicht mehr gefunden werden.",
+      "existingDraftNotice": "ℹ️ Du hast bereits einen offenen Entwurf. Hier kannst du ihn direkt weiter bearbeiten."
+    },
+    "history": {
+      "title": "📚 Deine Einsendungen",
+      "emptyDescription": "Du hast bisher noch keine Einsendungen erstellt. Mit „Neue Einsendung“ geht es los.",
+      "footer": "Seite {{page}} von {{totalPages}} · {{total}} Einsendungen",
+      "entry": "**{{reference}}** — {{status}}\n{{title}}\n{{date}}",
+      "helpTitle": "✨ Hilfe für Einsendungen",
+      "helpDescription": "🎁 **Neue Einsendung** — direkt per Button beginnen\n📚 **!einsendungen** oder **/einsendungen** — Status und Übersicht ansehen\n❔ **!hilfe** oder **/help** — diese Übersicht anzeigen\n🗑️ **!abbrechen** — deinen aktuellen Entwurf verwerfen",
+      "helpFooter": "Sende Inhalte und erlaubte Dateien erst nach dem Titel.",
+      "status": {
+        "DRAFT": "📝 Entwurf",
+        "IN_REVIEW": "🕐 In Prüfung",
+        "APPROVED": "✅ Angenommen – Veröffentlichung geplant",
+        "REJECTED": "❌ Abgelehnt",
+        "PUBLISHING": "📨 Angenommen – wird veröffentlicht",
+        "PUBLISHED": "🎄 Veröffentlicht",
+        "PUBLISH_FAILED": "⚠️ Angenommen – Veröffentlichung wird geprüft",
+        "CANCELLED": "🗑️ Abgebrochen",
+        "EXPIRED": "⌛ Entwurf abgelaufen"
+      }
+    },
+    "moderation": {
+      "newTitle": "🧡 Neue Einsendung · {{title}}",
+      "newDescription": "Bitte lies die Einsendung in Ruhe und triff anschließend die Entscheidung.",
+      "referenceField": "🔖 Referenz",
+      "submittedByField": "👤 Eingesendet von",
+      "submittedByValue": "{{authorTag}} ({{authorId}})",
+      "attachmentsField": "📎 Anhänge",
+      "internalReferenceFooter": "Interne Referenz: {{submissionId}}",
+      "approvedTitle": "✅ Angenommen · {{title}}",
+      "rejectedTitle": "❌ Abgelehnt · {{title}}",
+      "approvedDescription": "Die Veröffentlichung wird zuverlässig im Hintergrund vorbereitet.",
+      "rejectedDescription": "Die einsendende Person wird privat benachrichtigt.",
+      "decidedByField": "🛡️ Entschieden von",
+      "invalidAction": "Ungültige Moderationsaktion.",
+      "wrongChannel": "Diese Aktion ist nur im Moderationskanal erlaubt.",
+      "guildMissing": "Der Server konnte nicht aufgelöst werden.",
+      "unauthorized": "Du hast keine Berechtigung, Einsendungen zu moderieren.",
+      "cardInvalid": "Diese Moderationskarte ist nicht mehr gültig.",
+      "stale": "Diese Einsendung wurde bereits entschieden oder die Karte ist veraltet.",
+      "approvedConfirmation": "Angenommen. Die Veröffentlichung wird jetzt zuverlässig im Hintergrund ausgeführt.",
+      "rejectedConfirmation": "Abgelehnt. Die einsendende Person wird benachrichtigt.",
+      "cardUpdateFailed": "{{confirmation}} Die Entscheidung wurde gespeichert; die Moderationskarte konnte nur nicht aktualisiert werden."
+    },
+    "public": {
+      "title": "🎄 {{title}}",
+      "author": "✨ Eingesendet von {{author}}",
+      "description": "Viel Freude beim Lesen!",
+      "footer": "Einsendung {{reference}}"
+    },
+    "notifications": {
+      "accepted": "Deine Einsendung {{reference}} wurde veröffentlicht. Vielen Dank fürs Mitmachen!",
+      "rejected": "Deine Einsendung {{reference}} wurde leider nicht veröffentlicht. Danke, dass du mitgemacht hast."
+    },
+    "system": {
+      "messageProcessingFailed": "Deine Nachricht konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.",
+      "privateCommandOnly": "Dieser Befehl ist nur in einer privaten Nachricht mit dem Bot verfügbar.",
+      "commandFailed": "Der Befehl konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.",
+      "selectInvalid": "Diese Auswahl ist nicht mehr gültig.",
+      "selectFailed": "Der Textabschnitt konnte gerade nicht geöffnet werden. Bitte versuche es erneut.",
+      "modalInvalid": "Dieses Formular ist nicht mehr gültig.",
+      "modalFailed": "Das Formular konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.",
+      "buttonInvalid": "Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.",
+      "buttonFailed": "Die Aktion konnte gerade nicht ausgeführt werden. Bitte öffne die Übersicht erneut und versuche es noch einmal."
+    },
+    "errors": {
+      "fileRejected": "Die Datei wurde aus Sicherheitsgründen nicht angenommen.",
+      "fileTooLarge": "Eine Datei ist größer als das erlaubte Limit.",
+      "fileTypeNotAllowed": "Dieser Dateityp ist nicht erlaubt. Erlaubt sind Bilder und PDF-Dateien.",
+      "fileHostNotAllowed": "Die Datei stammt nicht von einem erlaubten Discord-Dateiserver.",
+      "fileFetchFailed": "Die Datei konnte nicht sicher abgerufen werden.",
+      "dailyLimit": "Du hast das tägliche Einsendungslimit erreicht. Bitte versuche es morgen erneut.",
+      "submissionTooLong": "Die Einsendung ist zu lang. Bitte kürze den Text und sende sie erneut.",
+      "messageRateLimit": "Bitte sende Nachrichten etwas langsamer und versuche es in einer Minute erneut.",
+      "tooManyAttachments": "Eine Einsendung darf höchstens {{maxFiles}} Dateien enthalten.",
+      "textWouldBeTooLong": "Die Einsendung wäre damit zu lang. Bitte kürze den Text etwas.",
+      "draftUnexpectedState": "Der Entwurf ist nicht mehr im erwarteten Zustand.",
+      "draftNotOpen": "Der Entwurf ist nicht mehr offen.",
+      "messageAlreadyAssigned": "Diese Nachricht wurde bereits einer anderen Einsendung zugeordnet.",
+      "submissionCannotBeSent": "Diese Einsendung kann nicht mehr abgeschickt werden.",
+      "submissionNeedsMaterial": "Bitte sende zuerst Text oder mindestens eine erlaubte Datei."
+    }
+  }
+}

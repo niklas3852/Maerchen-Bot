@@ -4,6 +4,8 @@ import {
   SlashCommandBuilder
 } from 'discord.js';
 
+import { messages } from '../config/messages.js';
+
 function directMessageCommand(name: string, description: string): SlashCommandBuilder {
   return new SlashCommandBuilder()
     .setName(name)
@@ -13,9 +15,9 @@ function directMessageCommand(name: string, description: string): SlashCommandBu
 }
 
 export const directMessageCommands = [
-  directMessageCommand('start', 'Eine neue Einsendung beginnen'),
-  directMessageCommand('hilfe', 'Hilfe und verfügbare Befehle anzeigen'),
-  directMessageCommand('help', 'Help and available commands'),
-  directMessageCommand('einsendungen', 'Eigene Einsendungen und ihren Status ansehen'),
-  directMessageCommand('abbrechen', 'Den aktuellen Entwurf löschen')
+  directMessageCommand(messages.commands.start.name, messages.commands.start.description),
+  directMessageCommand(messages.commands.help.name, messages.commands.help.description),
+  directMessageCommand(messages.commands.helpEnglish.name, messages.commands.helpEnglish.description),
+  directMessageCommand(messages.commands.history.name, messages.commands.history.description),
+  directMessageCommand(messages.commands.cancel.name, messages.commands.cancel.description)
 ].map((command) => command.toJSON());

@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileTypeFromBuffer } from 'file-type';
 
 import type { AppConfig } from '../config/env.js';
+import { messages } from '../config/messages.js';
 import { UserFacingError } from '../domain/errors.js';
 import { isAllowedMimeType, safeFileName } from '../domain/file-policy.js';
 import type { NewAttachment } from '../db/repository.js';
@@ -26,13 +27,13 @@ export class AttachmentService {
 
   async ingest(submissionId: string, messageId: string, attachment: DiscordAttachmentInput): Promise<NewAttachment> {
     if (attachment.size > this.config.maxFileBytes) {
-      throw new UserFacingError('Eine Datei ist größer als das erlaubte Limit.');
+      throw new UserFacingError(messages.content.errors.fileTooLarge);
     }
 
     const body = await this.downloadDiscordAttachment(attachment.url);
     const detected = await fileTypeFromBuffer(body);
     if (!detected || !isAllowedMimeType(detected.mime)) {
-      throw new UserFacingError('Dieser Dateityp ist nicht erlaubt. Erlaubt sind Bilder und PDF-Dateien.');
+      throw new UserFacingError(messages.content.errors.fileTypeNotAllowed);
     }
 
     await this.scanner.scan(body);
@@ -60,7 +61,7 @@ export class AttachmentService {
     const parsed = new URL(url);
     const safeHosts = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
     if (parsed.protocol !== 'https:' || !safeHosts.has(parsed.hostname.toLowerCase())) {
-      throw new UserFacingError('Die Datei stammt nicht von einem erlaubten Discord-Dateiserver.');
+      throw new UserFacingError(messages.content.errors.fileHostNotAllowed);
     }
 
     const response = await fetch(url, {
@@ -68,12 +69,12 @@ export class AttachmentService {
       signal: AbortSignal.timeout(30_000)
     });
     if (!response.ok || !response.body) {
-      throw new UserFacingError('Die Datei konnte nicht sicher abgerufen werden.');
+      throw new UserFacingError(messages.content.errors.fileFetchFailed);
     }
 
     const declaredSize = Number(response.headers.get('content-length') ?? 0);
     if (declaredSize > this.config.maxFileBytes) {
-      throw new UserFacingError('Eine Datei ist größer als das erlaubte Limit.');
+      throw new UserFacingError(messages.content.errors.fileTooLarge);
     }
 
     const reader = response.body.getReader();
@@ -87,7 +88,7 @@ export class AttachmentService {
       total += item.value.byteLength;
       if (total > this.config.maxFileBytes) {
         await reader.cancel();
-        throw new UserFacingError('Eine Datei ist größer als das erlaubte Limit.');
+        throw new UserFacingError(messages.content.errors.fileTooLarge);
       }
       chunks.push(item.value);
     }

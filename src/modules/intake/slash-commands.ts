@@ -1,6 +1,7 @@
 import type { ChatInputCommandInteraction, MessageCreateOptions } from 'discord.js';
 
 import type { AppConfig } from '../../config/env.js';
+import { messages } from '../../config/messages.js';
 import type { SubmissionRepository } from '../../db/repository.js';
 import { draftDashboard, intakeHomeMessage } from '../../discord/messages.js';
 import { ConflictError } from '../../domain/errors.js';
@@ -20,7 +21,7 @@ async function replaceSlashResponseWithPanel(
   repository: SubmissionRepository
 ): Promise<void> {
   if (!interaction.channel) {
-    throw new ConflictError('Der private Chat konnte nicht mehr gefunden werden.');
+    throw new ConflictError(messages.content.intake.privateChatMissing);
   }
   await renderDirectMessagePanel(
     interaction.channel,
@@ -41,13 +42,13 @@ export async function handleDirectMessageSlashCommand(
     return false;
   }
 
-  if (interaction.commandName === 'hilfe' || interaction.commandName === 'help') {
+  if (interaction.commandName === messages.commands.help.name || interaction.commandName === messages.commands.helpEnglish.name) {
     await interaction.deferReply();
     const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
     await replaceSlashResponseWithPanel(interaction, draft?.id ?? null, helpMessage(), dependencies.repository);
     return true;
   }
-  if (interaction.commandName === 'einsendungen') {
+  if (interaction.commandName === messages.commands.history.name) {
     await interaction.deferReply();
     const [history, draft] = await Promise.all([
       dependencies.repository.listForAuthor(interaction.user.id, 1, historyPageSize),
@@ -61,13 +62,13 @@ export async function handleDirectMessageSlashCommand(
     );
     return true;
   }
-  if (interaction.commandName === 'start') {
+  if (interaction.commandName === messages.commands.start.name) {
     const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
     if (draft) {
       await interaction.deferReply();
       const detail = await dependencies.repository.getDetail(draft.id);
       if (!detail) {
-        throw new ConflictError('Der offene Entwurf konnte nicht mehr gefunden werden.');
+        throw new ConflictError(messages.content.intake.draftMissing);
       }
       await replaceSlashResponseWithPanel(
         interaction,
@@ -80,14 +81,14 @@ export async function handleDirectMessageSlashCommand(
     await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
     return true;
   }
-  if (interaction.commandName === 'abbrechen') {
+  if (interaction.commandName === messages.commands.cancel.name) {
     await interaction.deferReply();
     const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
     if (!draft) {
       await replaceSlashResponseWithPanel(
         interaction,
         null,
-        intakeHomeMessage('Du hast aktuell keinen offenen Entwurf.'),
+        intakeHomeMessage(messages.content.intake.draftUnavailable),
         dependencies.repository
       );
       return true;

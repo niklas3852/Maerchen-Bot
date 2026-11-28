@@ -52,25 +52,31 @@ Das Bot-Image basiert auf einem fest gepinnten Node-Image. Die übrigen Dienst-I
 
 Vor dem ersten Start:
 
-1. Die Variablen aus .env.example für den Server ausfüllen.
+1. `config/.env.example` nach `config/.env` kopieren und die Variablen für den Server ausfüllen.
 2. Die Dateien unter secrets/ mit echten, nicht versionierten Zugangsdaten anlegen.
 3. Im Discord Developer Portal Direktnachrichten und den Nachrichteninhalt für den Bot aktivieren.
 4. Die Datenbank einmalig vorbereiten und anschließend Bot und Worker starten:
 
 ~~~bash
-docker compose run --rm migrate
-docker compose up -d bot worker
+docker compose --env-file config/.env run --rm migrate
+docker compose --env-file config/.env up -d bot worker
 ~~~
 
 Nach dem ersten Start die privaten Slash-Befehle registrieren:
 
 ~~~bash
-docker compose run --rm bot node dist/discord/register-commands.js
+docker compose --env-file config/.env run --rm bot node dist/discord/register-commands.js
 ~~~
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Administrator-Rechte sind nicht nötig.
 
 Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRYPTION=none`, weil dort ohne eingerichteten KMS keine vom Client angeforderte Serververschlüsselung möglich ist. Bei einem S3-Anbieter oder MinIO mit konfiguriertem KMS kann die Variable auf `AES256` gesetzt werden. Die Verschlüsselung des Speichervolumes und der Zugriff auf den Bucket gehören unabhängig davon zum Serverbetrieb.
+
+## Texte und Gestaltung
+
+Alle Nachrichten, Embeds, Farben, Buttons, Emojis, Modal-Texte und Beschreibungen stehen in `config/message_config.json`. Dort können Formulierungen und Gestaltung geändert werden, ohne TypeScript anzufassen. Platzhalter wie `{{title}}`, `{{reference}}`, `{{maxFiles}}` oder `{{notice}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Bot bewusst nicht mit einer unvollständigen Oberfläche.
+
+Nach Änderungen an `config/message_config.json` Bot und Worker neu starten. Wenn Slash-Befehlsnamen oder -Beschreibungen geändert wurden, die Befehle anschließend erneut registrieren.
 
 ## Vor dem Livegang
 

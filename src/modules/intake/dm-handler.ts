@@ -12,6 +12,7 @@ import {
 } from 'discord.js';
 
 import type { AppConfig } from '../../config/env.js';
+import { embedColor, formatMessage, messages } from '../../config/messages.js';
 import { ConflictError, UserFacingError } from '../../domain/errors.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import type { NewAttachment, SubmissionRepository } from '../../db/repository.js';
@@ -44,11 +45,11 @@ export interface IntakeDependencies {
 }
 
 function isStartCommand(value: string): boolean {
-  return ['!start', '/start', 'start', '!einsenden', '/einsenden', 'einsenden'].includes(value.toLowerCase());
+  return messages.commands.start.directAliases.map((alias) => alias.toLowerCase()).includes(value.toLowerCase());
 }
 
 function isCancelCommand(value: string): boolean {
-  return ['!abbrechen', '/abbrechen', 'abbrechen', '!cancel', '/cancel', 'cancel'].includes(value.toLowerCase());
+  return messages.commands.cancel.directAliases.map((alias) => alias.toLowerCase()).includes(value.toLowerCase());
 }
 
 function titleIsValid(value: string): value is string {
@@ -60,29 +61,29 @@ function textIsValid(value: string): value is string {
 }
 
 function welcomeText(): string {
-  return 'Willkommen beim Märchenland. Mit „Neue Einsendung“ geht es Schritt für Schritt los. Deine Beiträge bleiben ein Entwurf, bis du sie am Ende selbst bestätigst.';
+  return messages.content.intake.welcome;
 }
 
 export function createStartModal(authorId: string, secret: string): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(createIntakeModalId({ action: 'create', authorId, submissionId: null }, secret))
-    .setTitle('Neue Einsendung')
+    .setTitle(messages.modals.start.title)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId('title')
-          .setLabel('Titel')
+          .setLabel(messages.modals.start.titleField.label)
           .setStyle(TextInputStyle.Short)
-          .setPlaceholder('Wie soll deine Einsendung heißen?')
+          .setPlaceholder(messages.modals.start.titleField.placeholder)
           .setMaxLength(180)
           .setRequired(true)
       ),
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId('content')
-          .setLabel('Text (optional)')
+          .setLabel(messages.modals.start.contentField.label)
           .setStyle(TextInputStyle.Paragraph)
-          .setPlaceholder('Du kannst deinen Text auch später in mehreren Nachrichten schicken.')
+          .setPlaceholder(messages.modals.start.contentField.placeholder)
           .setMaxLength(4_000)
           .setRequired(false)
       )
@@ -92,14 +93,14 @@ export function createStartModal(authorId: string, secret: string): ModalBuilder
 function renameModal(authorId: string, submissionId: string, secret: string): ModalBuilder {
   const title = new TextInputBuilder()
     .setCustomId('title')
-    .setLabel('Titel')
+    .setLabel(messages.modals.rename.titleField.label)
     .setStyle(TextInputStyle.Short)
-    .setPlaceholder('Neuen Titel eingeben')
+    .setPlaceholder(messages.modals.rename.titleField.placeholder)
     .setMaxLength(180)
     .setRequired(true);
   return new ModalBuilder()
     .setCustomId(createIntakeModalId({ action: 'rename', authorId, submissionId }, secret))
-    .setTitle('Titel ändern')
+    .setTitle(messages.modals.rename.title)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(title)
     );
@@ -108,14 +109,14 @@ function renameModal(authorId: string, submissionId: string, secret: string): Mo
 function addTextModal(authorId: string, submissionId: string, secret: string): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(createIntakeModalId({ action: 'addText', authorId, submissionId }, secret))
-    .setTitle('Text ergänzen')
+    .setTitle(messages.modals.addText.title)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId('content')
-          .setLabel('Dein Text')
+          .setLabel(messages.modals.addText.contentField.label)
           .setStyle(TextInputStyle.Paragraph)
-          .setPlaceholder('Du kannst weitere Abschnitte später genauso ergänzen.')
+          .setPlaceholder(messages.modals.addText.contentField.placeholder)
           .setMaxLength(4_000)
           .setRequired(true)
       )
@@ -125,12 +126,12 @@ function addTextModal(authorId: string, submissionId: string, secret: string): M
 function editTextModal(authorId: string, partId: string, content: string, secret: string): ModalBuilder {
   return new ModalBuilder()
     .setCustomId(createTextEditModalId({ authorId, partId }, secret))
-    .setTitle('Text bearbeiten')
+    .setTitle(messages.modals.editText.title)
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId('content')
-          .setLabel('Dein Text')
+          .setLabel(messages.modals.editText.contentField)
           .setStyle(TextInputStyle.Paragraph)
           .setValue(content)
           .setMaxLength(4_000)
@@ -141,13 +142,18 @@ function editTextModal(authorId: string, partId: string, content: string, secret
 
 function textOptionLabel(content: string, ordinal: number): string {
   const compact = content.replace(/\s+/g, ' ').trim();
-  return 'Abschnitt ' + ordinal + ' · ' + (compact.length > 72 ? compact.slice(0, 71) + '…' : compact);
+  return formatMessage(messages.content.intake.textEditor.optionLabel, {
+    ordinal,
+    excerpt: compact.length > 72
+      ? compact.slice(0, 72 - messages.content.submission.ellipsis.length) + messages.content.submission.ellipsis
+      : compact
+  });
 }
 
 async function detailOrThrow(repository: SubmissionRepository, submissionId: string): Promise<SubmissionDetail> {
   const detail = await repository.getDetail(submissionId);
   if (!detail) {
-    throw new ConflictError('Der Entwurf konnte nicht mehr gefunden werden.');
+    throw new ConflictError(messages.content.intake.draftMissing);
   }
   return detail;
 }
@@ -186,10 +192,10 @@ export async function renderDirectMessageError(
 ): Promise<void> {
   const draft = await dependencies.repository.getOpenDraft(message.author.id);
   if (draft) {
-    await replyWithDashboard(message, draft.id, dependencies, '⚠️ ' + content);
+    await replyWithDashboard(message, draft.id, dependencies, content);
     return;
   }
-  await showHomePanel(message, '⚠️ ' + content, dependencies);
+  await showHomePanel(message, content, dependencies);
 }
 
 async function refreshDraftPanelAfterModal(
@@ -199,7 +205,7 @@ async function refreshDraftPanelAfterModal(
   notice?: string
 ): Promise<void> {
   if (!interaction.channel) {
-    throw new ConflictError('Der private Chat konnte nicht mehr gefunden werden.');
+    throw new ConflictError(messages.content.intake.privateChatMissing);
   }
   const detail = await detailOrThrow(dependencies.repository, submissionId);
   await renderDirectMessagePanel(
@@ -231,7 +237,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   if (!draft) {
     await showHomePanel(
       message,
-      isStartCommand(text) ? 'Klicke auf „Neue Einsendung“, dann trägst du Titel und auf Wunsch den ersten Text direkt ein.' : welcomeText(),
+        isStartCommand(text) ? messages.content.intake.startHint : welcomeText(),
       dependencies
     );
     return;
@@ -249,7 +255,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
         message,
         draft.id,
         dependencies,
-        '⚠️ Für diesen älteren Entwurf brauche ich noch einen Titel mit höchstens 180 Zeichen.'
+        messages.content.intake.titleLegacyInvalid
       );
       return;
     }
@@ -259,7 +265,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   }
 
   if (draft.draftStage !== 'CONTENT') {
-    await showHomePanel(message, 'Diese Einsendung ist bereits unterwegs. Über „Meine Einsendungen“ siehst du jederzeit den aktuellen Stand.', dependencies);
+    await showHomePanel(message, messages.content.intake.inReviewHint, dependencies);
     return;
   }
 
@@ -273,7 +279,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
       message,
       draft.id,
       dependencies,
-      '⚠️ In einer Einsendung sind höchstens ' + dependencies.config.maxFilesPerSubmission + ' Dateien möglich.'
+      formatMessage(messages.content.intake.tooManyFiles, { maxFiles: dependencies.config.maxFilesPerSubmission })
     );
     return;
   }
@@ -288,7 +294,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
         await dependencies.attachments.ingest(draft.id, message.id, {
           id: attachment.id,
           url: attachment.url,
-          name: attachment.name ?? 'attachment',
+          name: attachment.name ?? messages.content.submission.unnamedAttachment,
           contentType: attachment.contentType,
           size: attachment.size
         })
@@ -351,7 +357,7 @@ export async function handleIntakeButton(
       }
       return true;
     }
-    await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
+    await interaction.reply({ content: messages.content.system.buttonInvalid, ephemeral: true });
     return true;
   }
 
@@ -361,7 +367,7 @@ export async function handleIntakeButton(
 
   const payload = parseDraftButtonId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || payload.authorId !== interaction.user.id) {
-    await interaction.reply({ content: 'Dieser Entwurf gehört nicht zu deinem Account.', ephemeral: true });
+    await interaction.reply({ content: messages.content.intake.actionInvalid, ephemeral: true });
     return true;
   }
 
@@ -382,7 +388,7 @@ export async function handleIntakeButton(
       draftDashboard(
         detail,
         dependencies.config.interactionSigningSecret,
-        '📎 Schick Bilder oder PDFs jetzt einfach als normale Nachricht hier in den Chat.'
+        messages.content.intake.attachmentPrompt
       )
     );
     return true;
@@ -392,7 +398,7 @@ export async function handleIntakeButton(
     const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
     if (!draft || draft.id !== payload.submissionId) {
       await interaction.editReply({
-        content: 'Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.',
+        content: messages.content.intake.draftUnavailable,
         embeds: [],
         components: []
       });
@@ -401,7 +407,7 @@ export async function handleIntakeButton(
     const parts = await dependencies.repository.listEditableTextParts(draft.id, interaction.user.id);
     if (parts.length === 0) {
       await interaction.editReply({
-        content: 'Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.',
+        content: messages.content.intake.noEditableText,
         embeds: [],
         components: []
       });
@@ -410,22 +416,22 @@ export async function handleIntakeButton(
     await interaction.editReply({
       embeds: [
         new EmbedBuilder()
-          .setColor(0xf59e0b)
-          .setTitle('🖊️ Text bearbeiten')
-          .setDescription('Wähle den Abschnitt aus, den du ändern möchtest.')
+          .setColor(embedColor(messages.colors.orange))
+          .setTitle(messages.content.intake.textEditor.title)
+          .setDescription(messages.content.intake.textEditor.description)
       ],
       components: [
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
           new StringSelectMenuBuilder()
             .setCustomId(createTextSelectId({ authorId: interaction.user.id, submissionId: draft.id }, dependencies.config.interactionSigningSecret))
-            .setPlaceholder('Textabschnitt auswählen')
+            .setPlaceholder(messages.content.intake.textEditor.selectorPlaceholder)
             .setMinValues(1)
             .setMaxValues(1)
             .addOptions(
               parts.slice(0, 25).map((part) => ({
                 label: textOptionLabel(part.content, part.ordinal),
                 value: part.id,
-                description: part.content.length + ' Zeichen'
+                description: formatMessage(messages.content.intake.textEditor.optionDescription, { characters: part.content.length })
               }))
             )
         )
@@ -439,8 +445,8 @@ export async function handleIntakeButton(
   if (!draft || draft.id !== payload.submissionId) {
     const submission = await dependencies.repository.getSubmissionForAuthor(payload.submissionId, interaction.user.id);
     const content = submission?.status === 'IN_REVIEW'
-      ? '📨 Diese Einsendung ist bereits sicher beim Team und wird geprüft.'
-      : 'Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.';
+      ? messages.content.intake.submittedForReview
+      : messages.content.intake.draftUnavailable;
     await interaction.editReply({ content, embeds: [], components: [] });
     return true;
   }
@@ -477,7 +483,7 @@ export async function handleIntakeButton(
   }
 
   await interaction.editReply({
-    content: 'Diese Entwurfsaktion ist nicht mehr gültig. Bitte öffne deinen Entwurf erneut.',
+    content: messages.content.intake.actionInvalid,
     components: []
   });
   return true;
@@ -494,13 +500,13 @@ export async function handleTextPartSelect(
   const payload = parseTextSelectId(interaction.customId, dependencies.config.interactionSigningSecret);
   const partId = interaction.values[0];
   if (!payload || payload.authorId !== interaction.user.id || !partId) {
-    await interaction.reply({ content: 'Diese Textauswahl ist nicht mehr gültig.', ephemeral: true });
+    await interaction.reply({ content: messages.content.intake.textSelectInvalid, ephemeral: true });
     return true;
   }
 
   const part = await dependencies.repository.getEditableTextPart(interaction.user.id, partId);
   if (!part || part.submissionId !== payload.submissionId) {
-    await interaction.reply({ content: 'Dieser Textabschnitt kann nicht mehr bearbeitet werden.', ephemeral: true });
+    await interaction.reply({ content: messages.content.intake.textNoLongerEditable, ephemeral: true });
     return true;
   }
 
@@ -529,19 +535,19 @@ export async function handleIntakeModal(
   if (isTextEdit) {
     const editPayload = parseTextEditModalId(interaction.customId, dependencies.config.interactionSigningSecret);
     if (!editPayload || editPayload.authorId !== interaction.user.id) {
-      await interaction.editReply('Dieses Formular ist nicht mehr gültig.');
+      await interaction.editReply(messages.content.intake.modalInvalid);
       return true;
     }
 
     const content = interaction.fields.getTextInputValue('content').trim();
     if (!textIsValid(content)) {
-      await interaction.editReply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
+      await interaction.editReply(messages.content.intake.textInvalid);
       return true;
     }
 
     const part = await dependencies.repository.getEditableTextPart(interaction.user.id, editPayload.partId);
     if (!part) {
-      await interaction.editReply('Dieser Textabschnitt kann nicht mehr bearbeitet werden.');
+      await interaction.editReply(messages.content.intake.textNoLongerEditable);
       return true;
     }
     await dependencies.repository.updateTextPart(
@@ -556,14 +562,14 @@ export async function handleIntakeModal(
 
   const payload = parseIntakeModalId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || payload.authorId !== interaction.user.id) {
-    await interaction.editReply('Dieses Formular ist nicht mehr gültig.');
+    await interaction.editReply(messages.content.intake.modalInvalid);
     return true;
   }
 
   if (payload.action === 'addText') {
     const content = interaction.fields.getTextInputValue('content').trim();
     if (!textIsValid(content)) {
-      await interaction.editReply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
+      await interaction.editReply(messages.content.intake.textInvalid);
       return true;
     }
     await dependencies.repository.appendPart(
@@ -581,7 +587,7 @@ export async function handleIntakeModal(
 
   const title = interaction.fields.getTextInputValue('title').trim();
   if (!titleIsValid(title)) {
-    await interaction.editReply('Bitte gib einen Titel mit höchstens 180 Zeichen ein.');
+    await interaction.editReply(messages.content.intake.titleInvalid);
     return true;
   }
 
@@ -606,7 +612,7 @@ export async function handleIntakeModal(
     interaction,
     result.submission.id,
     dependencies,
-    result.kind === 'existing' ? 'ℹ️ Du hast bereits einen offenen Entwurf. Hier kannst du ihn direkt weiter bearbeiten.' : undefined
+    result.kind === 'existing' ? messages.content.intake.existingDraftNotice : undefined
   );
   return true;
 }
