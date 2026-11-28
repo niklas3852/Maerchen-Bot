@@ -47,6 +47,7 @@ x-portal-environment: &portal-environment
   NODE_ENV: production
   PORTAL_ADDRESS: :8080
   PORTAL_STATIC_DIR: /app/web
+  PORTAL_FAVICON_URL: ${PORTAL_FAVICON_URL:-}
   PORTAL_COOKIE_SECURE: "true"
   PORTAL_TRUST_PROXY: ${PORTAL_TRUST_PROXY:-false}
   DATABASE_URL_FILE: /run/secrets/database_url

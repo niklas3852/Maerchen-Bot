@@ -12,6 +12,7 @@ export class ApiError extends Error {
 }
 
 type MeResponse = { user: PortalUser; csrfToken: string; expiresAt: string };
+export type PublicPortalConfig = { faviconUrl?: string };
 type ListResponse = { items: Submission[] };
 type SubmitResponse = { submission: Submission; alreadySubmitted: boolean };
 type UploadProgress = (progress: number) => void;
@@ -25,6 +26,10 @@ export class PortalApi {
 
   me(): Promise<MeResponse> {
     return this.request('/api/me');
+  }
+
+  publicConfig(): Promise<PublicPortalConfig> {
+    return this.request('/api/public-config');
   }
 
   async listSubmissions(): Promise<Submission[]> {

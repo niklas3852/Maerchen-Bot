@@ -58,7 +58,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		requestID = "unavailable"
 	}
 	request = request.WithContext(context.WithValue(request.Context(), requestCorrelationKey{}, &requestCorrelation{RequestID: requestID}))
-	securityHeaders(writer.Header(), server.config.CookieSecure)
+	securityHeaders(writer.Header(), server.config.CookieSecure, server.config.FaviconURL)
 	writer.Header().Set("X-Request-ID", requestID)
 	started := server.now()
 	recorded := &statusWriter{ResponseWriter: writer, status: http.StatusOK}
@@ -87,6 +87,8 @@ func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		server.startDiscordLogin(writer, request)
 	case "/auth/discord/callback":
 		server.finishDiscordLogin(writer, request)
+	case "/api/public-config":
+		server.publicConfig(writer, request)
 	default:
 		if strings.HasPrefix(request.URL.Path, "/api/") {
 			server.api(writer, request)
@@ -94,6 +96,14 @@ func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Reques
 		}
 		server.static(writer, request)
 	}
+}
+
+func (server *Server) publicConfig(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
+		methodNotAllowed(writer)
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]string{"faviconUrl": server.config.FaviconURL})
 }
 
 func (server *Server) startDiscordLogin(writer http.ResponseWriter, request *http.Request) {

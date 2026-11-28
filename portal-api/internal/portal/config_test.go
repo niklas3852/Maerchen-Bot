@@ -59,6 +59,27 @@ func TestLoadConfigRejectsInvalidPortalRateLimits(t *testing.T) {
 	}
 }
 
+func TestLoadConfigReadsAnOptionalHTTPFaviconURL(t *testing.T) {
+	config, err := LoadConfig(testEnvironment(map[string]string{
+		"PORTAL_FAVICON_URL": "https://cdn.example.test/brand/favicon.png",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.FaviconURL != "https://cdn.example.test/brand/favicon.png" {
+		t.Fatalf("unexpected favicon URL: %q", config.FaviconURL)
+	}
+}
+
+func TestLoadConfigRejectsUnsafeFaviconURLs(t *testing.T) {
+	for _, value := range []string{"/favicon.svg", "javascript:alert(1)", "ftp://example.test/favicon.ico"} {
+		_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_FAVICON_URL": value}))
+		if err == nil {
+			t.Fatalf("expected %q to be rejected", value)
+		}
+	}
+}
+
 func testEnvironment(overrides map[string]string) map[string]string {
 	values := map[string]string{
 		"NODE_ENV":                      "test",

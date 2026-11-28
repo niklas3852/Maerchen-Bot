@@ -37,6 +37,8 @@ const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
 const uploads = ref<UploadState[]>([]);
 const reviewConfirmed = ref(false);
 const confirmDialog = ref<HTMLDialogElement | null>(null);
+const faviconUrl = ref<string>();
+const faviconLoadFailed = ref(false);
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let hydratingDraft = false;
@@ -59,6 +61,7 @@ const draftErrors = computed(() => validationErrors(draftTitle.value, draftParts
 const canReview = computed(() => editable.value && draftErrors.value.length === 0 && !busy.value);
 const totalCharacters = computed(() => draftParts.value.reduce((total, part) => total + [...part].length, 0));
 const timeline = computed(() => selectedDetail.value ? timelineFor(selectedDetail.value) : []);
+const hasCustomFavicon = computed(() => Boolean(faviconUrl.value) && !faviconLoadFailed.value);
 
 onMounted(() => { void bootstrap(); });
 onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer); });
@@ -72,6 +75,7 @@ watch([draftTitle, draftParts], () => {
 async function bootstrap(): Promise<void> {
   loading.value = true;
   feedback.value = '';
+  await loadBranding();
   try {
     const session = await api.me();
     api.setCSRFToken(session.csrfToken);
@@ -83,6 +87,30 @@ async function bootstrap(): Promise<void> {
   } finally {
     loading.value = false;
   }
+}
+
+async function loadBranding(): Promise<void> {
+  try {
+    const config = await api.publicConfig();
+    faviconUrl.value = config.faviconUrl || undefined;
+    faviconLoadFailed.value = false;
+    setBrowserFavicon(faviconUrl.value);
+  } catch {
+    // The built-in mark remains available when the portal is temporarily unreachable.
+  }
+}
+
+function resetFavicon(): void {
+  faviconLoadFailed.value = true;
+  setBrowserFavicon();
+}
+
+function setBrowserFavicon(url?: string): void {
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (!icon) return;
+  icon.href = url || '/favicon.svg';
+  if (url) icon.removeAttribute('type');
+  else icon.type = 'image/svg+xml';
 }
 
 async function refreshSubmissions(): Promise<void> {
@@ -323,13 +351,13 @@ function messageFor(error: unknown, fallback: string): string { return error ins
   <div v-if="loading" class="loading-screen" role="status" aria-live="polite"><LogoMark compact /><span>Dein Märchenland wird geöffnet …</span></div>
 
   <main v-else-if="screen === 'landing'" class="landing-shell">
-    <header class="landing-nav"><a class="brand brand--landing" href="/" aria-label="Marmeladenoma Märchenland – Startseite"><LogoMark /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><button class="text-action" type="button" @click="login">Anmelden <span aria-hidden="true">→</span></button></header>
+    <header class="landing-nav"><a class="brand brand--landing" href="/" aria-label="Marmeladenoma Märchenland – Startseite"><img v-if="hasCustomFavicon" class="brand__favicon" :src="faviconUrl" alt="" @error="resetFavicon" /><LogoMark v-else /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><button class="text-action" type="button" @click="login">Anmelden <span aria-hidden="true">→</span></button></header>
     <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div><div class="landing-hero__content page-enter"><h1 id="landing-title"><span>Deine Einsendung.</span><em>Unsere Märcheninsel</em></h1></div></section>
     <p v-if="feedback" class="page-feedback page-feedback--landing" role="alert">{{ feedback }}</p>
   </main>
 
   <div v-else class="portal-shell">
-    <aside class="sidebar" aria-label="Deine Einsendungen"><div class="sidebar__winter-glow" aria-hidden="true"></div><a class="brand" href="/" aria-label="Marmeladenoma Märchenland – Übersicht" @click.prevent="backToHub"><LogoMark /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><div class="sidebar__label">Dein Märchenland</div><nav class="side-nav"><button v-for="filter in filters" :key="filter.key" class="side-nav__item" :class="{ 'side-nav__item--active': screen === 'hub' && activeFilter === filter.key }" type="button" :aria-current="screen === 'hub' && activeFilter === filter.key ? 'page' : undefined" @click="setFilter(filter.key)"><span>{{ filter.label }}</span><span class="side-nav__count">{{ filterCount(filter.key) }}</span></button></nav><div class="sidebar__footer"><div class="season-seal" aria-hidden="true">✦</div><p>Erst dein bewusster Klick gibt eine Einsendung an das Team weiter.</p><span>Adventszeit</span></div></aside>
+    <aside class="sidebar" aria-label="Deine Einsendungen"><div class="sidebar__winter-glow" aria-hidden="true"></div><a class="brand" href="/" aria-label="Marmeladenoma Märchenland – Übersicht" @click.prevent="backToHub"><img v-if="hasCustomFavicon" class="brand__favicon" :src="faviconUrl" alt="" @error="resetFavicon" /><LogoMark v-else /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><div class="sidebar__label">Dein Märchenland</div><nav class="side-nav"><button v-for="filter in filters" :key="filter.key" class="side-nav__item" :class="{ 'side-nav__item--active': screen === 'hub' && activeFilter === filter.key }" type="button" :aria-current="screen === 'hub' && activeFilter === filter.key ? 'page' : undefined" @click="setFilter(filter.key)"><span>{{ filter.label }}</span><span class="side-nav__count">{{ filterCount(filter.key) }}</span></button></nav><div class="sidebar__footer"><div class="season-seal" aria-hidden="true">✦</div><p>Erst dein bewusster Klick gibt eine Einsendung an das Team weiter.</p><span>Adventszeit</span></div></aside>
     <main class="main-content"><header class="topbar"><button v-if="screen !== 'hub'" class="back-button" type="button" @click="backToHub"><span aria-hidden="true">←</span> Übersicht</button><div v-else class="crumbs"><span>Mein Bereich</span><i aria-hidden="true">/</i><strong>{{ filters.find((filter) => filter.key === activeFilter)?.label }}</strong></div><div v-if="user" class="account"><div class="profile"><img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="''" referrerpolicy="no-referrer" /><span v-else class="profile__avatar">{{ user.tag.slice(0, 1) }}</span><span class="profile__name">{{ user.tag }}</span></div><button class="logout-button" type="button" :disabled="busy" @click="logout">Abmelden</button></div></header>
       <div class="content-wrap"><p v-if="feedback" class="page-feedback" :class="{ 'page-feedback--success': feedback.startsWith('Deine Einsendung') }" role="status">{{ feedback }}</p>
         <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title"><div class="welcome"><div><p class="eyebrow">Deine Sammlung</p><h1 id="hub-title">Hallo, {{ user?.tag }}.</h1><p class="welcome__copy">Alle Ideen, Einreichungen und Veröffentlichungen an einem Ort – so viele du möchtest.</p></div><button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button></div><div class="hub-list" role="list" aria-label="Deine Einsendungen"><div class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }} · {{ presentationFor(submission).nextAction }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für Ideen.</h2><p>Du kannst beliebig viele Entwürfe parallel beginnen.</p><button class="button button--quiet" type="button" @click="createDraft">Entwurf beginnen</button></div></div><p class="hub-note"><span aria-hidden="true">✦</span> Erst „Jetzt einsenden“ erzeugt die bekannte Moderationskarte im Discord-Channel.</p></section>

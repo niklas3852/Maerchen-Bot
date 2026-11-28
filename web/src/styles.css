@@ -13,7 +13,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .loading-screen .logo-mark { width: 56px; margin: auto; }
 .brand { position: relative; z-index: 1; display: inline-flex; gap: 10px; align-items: center; color: inherit; text-decoration: none; }
 .logo-mark { width: 42px; flex: 0 0 42px; }.logo-mark svg { width: 100%; display: block; }.logo-mark__glass { fill: var(--paper); }.logo-mark__lid { fill: var(--orange-500); }.logo-mark__jam { fill: var(--berry-500); }.logo-mark__spoon { stroke: var(--berry-800); stroke-width: 2.4; stroke-linecap: round; }.logo-mark__spark { fill: var(--gold-100); }
-.brand__copy { display: grid; gap: 1px; }.brand__name { font-family: var(--display); font-size: 21px; letter-spacing: -.04em; line-height: 1; }.brand__season { color: rgba(255,249,238,.66); font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+.brand__copy { display: grid; gap: 1px; }.brand__favicon { width: 42px; height: 42px; flex: 0 0 42px; object-fit: contain; object-position: center; }.brand__name { font-family: var(--display); font-size: 21px; letter-spacing: -.04em; line-height: 1; }.brand__season { color: rgba(255,249,238,.66); font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
 
 /* Landing */
 .landing-shell { min-height: 100vh; color: var(--paper); background: #173d36; }

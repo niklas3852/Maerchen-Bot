@@ -40,6 +40,7 @@ type Config struct {
 	ClamAVAddress           string
 	ClamAVRequired          bool
 	StaticDir               string
+	FaviconURL              string
 }
 
 func LoadConfig(source map[string]string) (Config, error) {
@@ -161,6 +162,10 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	faviconURL, err := optionalHTTPURL(get("PORTAL_FAVICON_URL"), "PORTAL_FAVICON_URL")
+	if err != nil {
+		return Config{}, err
+	}
 
 	return Config{
 		Address:                 fallback(get("PORTAL_ADDRESS"), ":8080"),
@@ -192,6 +197,7 @@ func LoadConfig(source map[string]string) (Config, error) {
 		ClamAVAddress:           fallback(get("CLAMAV_ADDRESS"), fallback(get("CLAMAV_HOST"), "clamav")+":"+fallback(get("CLAMAV_PORT"), "3310")),
 		ClamAVRequired:          clamRequired,
 		StaticDir:               get("PORTAL_STATIC_DIR"),
+		FaviconURL:              faviconURL,
 	}, nil
 }
 
@@ -253,6 +259,17 @@ func positiveInt64(raw string, fallbackValue int64, name string) (int64, error) 
 		return 0, fmt.Errorf("%s must be a positive integer", name)
 	}
 	return value, nil
+}
+
+func optionalHTTPURL(raw string, name string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	parsed, err := url.ParseRequestURI(raw)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", fmt.Errorf("%s must be an absolute HTTP(S) URL", name)
+	}
+	return parsed.String(), nil
 }
 
 func boolValue(raw string, fallbackValue bool, name string) (bool, error) {

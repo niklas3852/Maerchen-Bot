@@ -3,6 +3,7 @@ package portal
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -39,13 +40,17 @@ func (server *Server) correlateSubmission(request *http.Request, submission Subm
 	}
 }
 
-func securityHeaders(headers http.Header, secureCookie bool) {
+func securityHeaders(headers http.Header, secureCookie bool, faviconURL string) {
 	headers.Set("X-Content-Type-Options", "nosniff")
 	headers.Set("Referrer-Policy", "same-origin")
 	headers.Set("X-Frame-Options", "DENY")
 	headers.Set("Cross-Origin-Resource-Policy", "same-origin")
 	headers.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(), payment=(), usb=()")
-	headers.Set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; img-src 'self' data: https://cdn.discordapp.com; object-src 'none'; script-src 'self'; style-src 'self'")
+	imageSources := "'self' data: https://cdn.discordapp.com"
+	if parsed, err := url.Parse(faviconURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+		imageSources += " " + parsed.Scheme + "://" + parsed.Host
+	}
+	headers.Set("Content-Security-Policy", "default-src 'self'; base-uri 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; img-src "+imageSources+"; object-src 'none'; script-src 'self'; style-src 'self'")
 	if secureCookie {
 		headers.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}
@@ -63,6 +68,8 @@ func routeName(path string) string {
 		return "session"
 	case path == "/api/logout":
 		return "logout"
+	case path == "/api/public-config":
+		return "public_config"
 	case path == "/api/submissions":
 		return "submissions"
 	case strings.HasSuffix(path, "/submit"):

@@ -525,6 +525,21 @@ func TestStaticPortalServesVueRoutesButNotMissingAssets(t *testing.T) {
 	}
 }
 
+func TestPublicConfigReturnsTheConfiguredFaviconWithoutLogin(t *testing.T) {
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	server.config.FaviconURL = "https://cdn.example.test/maerchen/favicon.png"
+
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/public-config", nil))
+
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"faviconUrl":"https://cdn.example.test/maerchen/favicon.png"`)) {
+		t.Fatalf("unexpected public config response: %d %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Header().Get("Content-Security-Policy"), "https://cdn.example.test") {
+		t.Fatalf("favicon host was missing from image policy: %q", response.Header().Get("Content-Security-Policy"))
+	}
+}
+
 func TestHealthRequiresDatabaseReadinessAndProvidesSecurityHeaders(t *testing.T) {
 	store := seededStore()
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
