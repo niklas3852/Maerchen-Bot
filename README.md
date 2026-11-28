@@ -6,6 +6,24 @@ AdventsMärchenland wurde damals für den Marmeladenoma-Discord gebaut: In der A
 
 Der Ablauf ist bewusst einfach geblieben. Im Hintergrund ist der Bot inzwischen aber so aufgebaut, dass Einsendungen, Entscheidungen und Veröffentlichungen auch nach einem Neustart nicht verloren gehen.
 
+## Web-Corporate-Design
+
+Die neue, eigenständige Vue-Grundlage für das spätere Einsendungsportal liegt in [`web/`](web/). Sie enthält das vollständige Marmeladenoma-Designsystem mit Tokens, Wortmarke, Statussystem, responsive Komponenten und einer funktionsfähigen Portalansicht – vollständig ohne KI-generierte Bildinhalte.
+
+~~~bash
+cd web
+npm install
+npm run dev
+~~~
+
+Für einen Produktionsbuild:
+
+~~~bash
+npm run build
+~~~
+
+Die gestalterischen Regeln und Entscheidungen stehen in [`web/DESIGN.md`](web/DESIGN.md).
+
 ## So funktioniert es
 
 1. Eine Person schreibt dem Bot privat und klickt auf „Neue Einsendung“.
