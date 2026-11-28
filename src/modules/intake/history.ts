@@ -94,14 +94,14 @@ function historyComponents(
   ];
 }
 
-type HistoryMessageOptions = Pick<MessageCreateOptions, 'embeds' | 'components' | 'allowedMentions'>;
+export type CommonMessageOptions = Pick<MessageCreateOptions, 'embeds' | 'components' | 'allowedMentions'>;
 
-function historyMessage(
+export function historyMessage(
   authorId: string,
   page: number,
   history: SubmissionHistoryPage,
   secret: string
-): HistoryMessageOptions {
+): CommonMessageOptions {
   const totalPages = Math.max(1, Math.ceil(history.total / pageSize));
   if (history.total === 0) {
     return {
@@ -128,7 +128,7 @@ function historyMessage(
   };
 }
 
-export function helpMessage(): MessageCreateOptions {
+export function helpMessage(): CommonMessageOptions {
   return {
     embeds: [
       new EmbedBuilder()

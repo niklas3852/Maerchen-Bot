@@ -17,6 +17,7 @@ export class PublicationWorker {
   private readonly client = new Client({ intents: [GatewayIntentBits.Guilds] });
   private stopped = false;
   private readonly workerId = 'worker-' + randomUUID();
+  private lastMaintenanceAt = 0;
 
   constructor(
     private readonly config: Pick<
@@ -26,6 +27,8 @@ export class PublicationWorker {
       | 'publicChannelId'
       | 'interactionSigningSecret'
       | 'maxDraftAgeHours'
+      | 'expiredRetentionDays'
+      | 'rejectedRetentionDays'
     >,
     private readonly repository: SubmissionRepository,
     private readonly storage: ObjectStorage,
@@ -42,7 +45,7 @@ export class PublicationWorker {
     while (!this.stopped) {
       try {
         await this.repository.heartbeat(this.workerId);
-        await this.repository.expireDrafts(this.config.maxDraftAgeHours);
+        await this.runMaintenance();
         const job = await this.repository.claimNextJob(this.workerId);
         if (!job) {
           await wait(1_000);
@@ -74,6 +77,34 @@ export class PublicationWorker {
 
   isReady(): boolean {
     return !this.stopped && this.client.isReady();
+  }
+
+  private async runMaintenance(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastMaintenanceAt < 60_000) {
+      return;
+    }
+
+    const expired = await this.repository.expireDrafts(this.config.maxDraftAgeHours);
+    const candidates = await this.repository.listPurgeCandidates({
+      expiredRetentionDays: this.config.expiredRetentionDays,
+      rejectedRetentionDays: this.config.rejectedRetentionDays,
+      limit: 25
+    });
+    let purged = 0;
+    for (const candidate of candidates) {
+      for (const storageKey of candidate.storageKeys) {
+        await this.storage.delete(storageKey);
+      }
+      if (await this.repository.purgeSubmissionContent(candidate.submissionId)) {
+        purged += 1;
+      }
+    }
+    await this.repository.cleanupRateEvents();
+    this.lastMaintenanceAt = now;
+    if (expired > 0 || purged > 0) {
+      this.logger.info({ expired, purged }, 'retention maintenance completed');
+    }
   }
 
   private async dispatch(job: ClaimedJob): Promise<void> {

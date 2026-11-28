@@ -24,6 +24,7 @@ function csv(value: string): string[] {
 const scalarSchema = z.object({
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
   logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  discordApplicationId: z.string().regex(/^\d+$/),
   discordGuildId: z.string().regex(/^\d+$/),
   moderationChannelId: z.string().regex(/^\d+$/),
   publicChannelId: z.string().regex(/^\d+$/),
@@ -39,6 +40,9 @@ const scalarSchema = z.object({
   maxSubmissionCharacters: z.number().int().min(1).max(50_000).default(12_000),
   maxDraftAgeHours: z.number().int().min(1).max(168).default(48),
   maxSubmissionsPerDay: z.number().int().min(1).max(100).default(5),
+  maxDmMessagesPerMinute: z.number().int().min(1).max(120).default(12),
+  expiredRetentionDays: z.number().int().min(1).max(365).default(7),
+  rejectedRetentionDays: z.number().int().min(1).max(3650).default(30),
   clamavHost: z.string().min(1),
   clamavPort: z.number().int().min(1).max(65_535).default(3310),
   clamavRequired: z.boolean(),
@@ -76,6 +80,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = scalarSchema.parse({
     nodeEnv: source.NODE_ENV ?? 'development',
     logLevel: source.LOG_LEVEL ?? 'info',
+    discordApplicationId: source.DISCORD_APPLICATION_ID,
     discordGuildId: source.DISCORD_GUILD_ID,
     moderationChannelId: source.MODERATION_CHANNEL_ID,
     publicChannelId: source.PUBLIC_CHANNEL_ID,
@@ -91,6 +96,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     maxSubmissionCharacters: integer(source.MAX_SUBMISSION_CHARACTERS, 12_000),
     maxDraftAgeHours: integer(source.MAX_DRAFT_AGE_HOURS, 48),
     maxSubmissionsPerDay: integer(source.MAX_SUBMISSIONS_PER_DAY, 5),
+    maxDmMessagesPerMinute: integer(source.MAX_DM_MESSAGES_PER_MINUTE, 12),
+    expiredRetentionDays: integer(source.EXPIRED_RETENTION_DAYS, 7),
+    rejectedRetentionDays: integer(source.REJECTED_RETENTION_DAYS, 30),
     clamavHost: source.CLAMAV_HOST ?? 'clamav',
     clamavPort: integer(source.CLAMAV_PORT, 3310),
     clamavRequired: bool(source.CLAMAV_REQUIRED, true),
@@ -103,5 +111,15 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     interactionSigningSecret: readSecret('INTERACTION_SIGNING_SECRET', source),
     s3AccessKeyId: readSecret('S3_ACCESS_KEY_ID', source),
     s3SecretAccessKey: readSecret('S3_SECRET_ACCESS_KEY', source)
+  };
+}
+
+export function loadDiscordCommandConfig(source: NodeJS.ProcessEnv = process.env): {
+  discordToken: string;
+  discordApplicationId: string;
+} {
+  return {
+    discordToken: readSecret('DISCORD_TOKEN', source),
+    discordApplicationId: z.string().regex(/^\d+$/).parse(source.DISCORD_APPLICATION_ID)
   };
 }

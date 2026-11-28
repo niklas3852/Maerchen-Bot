@@ -7,6 +7,7 @@ import { SubmissionRepository } from './db/repository.js';
 import { handleIntakeButton, handleDirectMessage, isExpectedUserError } from './modules/intake/dm-handler.js';
 import { handleHistoryButton } from './modules/intake/history.js';
 import { handleModerationButton } from './modules/moderation/interaction-handler.js';
+import { handleDirectMessageSlashCommand } from './modules/intake/slash-commands.js';
 import { AttachmentService } from './services/attachment-service.js';
 import { ClamAvScanner } from './services/clamav.js';
 import { startHealthServer } from './services/health.js';
@@ -48,6 +49,26 @@ async function main(): Promise<void> {
   });
 
   client.on('interactionCreate', async (interaction) => {
+    if (interaction.isChatInputCommand()) {
+      try {
+        await handleDirectMessageSlashCommand(interaction, {
+          config,
+          repository
+        });
+      } catch (error) {
+        logger.error({ err: error, interactionId: interaction.id }, 'slash command processing failed');
+        const content = isExpectedUserError(error)
+          ? error.message
+          : 'Der Befehl konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply(content).catch(() => undefined);
+        } else {
+          await interaction.reply({ content }).catch(() => undefined);
+        }
+      }
+      return;
+    }
+
     if (!interaction.isButton()) {
       return;
     }

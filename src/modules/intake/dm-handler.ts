@@ -15,6 +15,7 @@ export interface IntakeDependencies {
     | 'maxFilesPerSubmission'
     | 'maxSubmissionCharacters'
     | 'maxSubmissionsPerDay'
+    | 'maxDmMessagesPerMinute'
   >;
   repository: SubmissionRepository;
   attachments: AttachmentService;
@@ -32,6 +33,11 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   if (message.author.bot || message.guildId) {
     return;
   }
+
+  await dependencies.repository.enforceDirectMessageRate(
+    message.author.id,
+    dependencies.config.maxDmMessagesPerMinute
+  );
 
   if (await handleDirectCommand(message, dependencies)) {
     return;

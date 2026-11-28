@@ -82,6 +82,11 @@ export interface SubmissionHistoryPage {
   total: number;
 }
 
+export interface PurgeCandidate {
+  submissionId: string;
+  storageKeys: string[];
+}
+
 export type DecisionResult =
   | { kind: 'applied'; submission: Submission }
   | { kind: 'stale' };
@@ -199,6 +204,24 @@ export class SubmissionRepository {
       [authorId]
     );
     return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
+  }
+
+  async enforceDirectMessageRate(authorId: string, maximumPerMinute: number): Promise<void> {
+    await this.database.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [authorId]);
+      const recent = await client.query<{ count: string }>(
+        "SELECT COUNT(*)::text AS count FROM dm_rate_events WHERE author_id = $1 AND created_at > NOW() - INTERVAL '1 minute'",
+        [authorId]
+      );
+      if (Number(recent.rows[0]?.count ?? 0) >= maximumPerMinute) {
+        throw new UserFacingError('Bitte sende Nachrichten etwas langsamer und versuche es in einer Minute erneut.');
+      }
+
+      await client.query(
+        'INSERT INTO dm_rate_events (id, author_id) VALUES ($1, $2)',
+        [randomUUID(), authorId]
+      );
+    });
   }
 
   async listForAuthor(authorId: string, page: number, pageSize: number): Promise<SubmissionHistoryPage> {
@@ -490,6 +513,57 @@ export class SubmissionRepository {
     const result = await this.database.pool.query(
       "UPDATE submissions SET status = 'EXPIRED', updated_at = NOW() WHERE status = 'DRAFT' AND created_at < NOW() - ($1 * INTERVAL '1 hour')",
       [hours]
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async listPurgeCandidates(input: {
+    expiredRetentionDays: number;
+    rejectedRetentionDays: number;
+    limit: number;
+  }): Promise<PurgeCandidate[]> {
+    const result = await this.database.pool.query<{
+      id: string;
+      storage_keys: string[] | null;
+    }>(
+      "SELECT submissions.id, COALESCE(array_agg(attachments.storage_key) FILTER (WHERE attachments.storage_key IS NOT NULL), ARRAY[]::text[]) AS storage_keys FROM submissions LEFT JOIN attachments ON attachments.submission_id = submissions.id WHERE submissions.content_purged_at IS NULL AND ((submissions.status = 'EXPIRED' AND submissions.updated_at < NOW() - ($1 * INTERVAL '1 day')) OR (submissions.status = 'REJECTED' AND submissions.reviewed_at < NOW() - ($2 * INTERVAL '1 day'))) GROUP BY submissions.id ORDER BY submissions.id LIMIT $3",
+      [input.expiredRetentionDays, input.rejectedRetentionDays, input.limit]
+    );
+    return result.rows.map((row) => ({
+      submissionId: row.id,
+      storageKeys: row.storage_keys ?? []
+    }));
+  }
+
+  async purgeSubmissionContent(submissionId: string): Promise<boolean> {
+    return this.database.transaction(async (client) => {
+      const locked = await client.query<{ status: string; content_purged_at: Date | null }>(
+        'SELECT status, content_purged_at FROM submissions WHERE id = $1 FOR UPDATE',
+        [submissionId]
+      );
+      const current = locked.rows[0];
+      if (
+        !current ||
+        current.content_purged_at ||
+        (current.status !== 'EXPIRED' && current.status !== 'REJECTED')
+      ) {
+        return false;
+      }
+
+      await client.query('DELETE FROM attachments WHERE submission_id = $1', [submissionId]);
+      await client.query('DELETE FROM submission_parts WHERE submission_id = $1', [submissionId]);
+      await client.query(
+        "UPDATE submissions SET title = NULL, author_tag = 'Gelöschte Einsendung', content_purged_at = NOW(), updated_at = NOW() WHERE id = $1",
+        [submissionId]
+      );
+      await this.audit(client, submissionId, 'SYSTEM', null, 'CONTENT_PURGED', {});
+      return true;
+    });
+  }
+
+  async cleanupRateEvents(): Promise<number> {
+    const result = await this.database.pool.query(
+      "DELETE FROM dm_rate_events WHERE created_at < NOW() - INTERVAL '2 days'"
     );
     return result.rowCount ?? 0;
   }

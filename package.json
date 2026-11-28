@@ -15,6 +15,7 @@
     "start": "node dist/bot.js",
     "start:worker": "node dist/worker.js",
     "db:migrate": "tsx src/db/migrate.ts",
+    "discord:register-commands": "tsx src/discord/register-commands.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

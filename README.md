@@ -27,6 +27,8 @@ Im privaten Chat versteht der Bot diese Befehle:
 
 Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht.
 
+Die Befehle mit / werden einmalig beim Einrichten bei Discord registriert. Danach erscheinen sie im privaten Chat ganz normal in der Befehlsauswahl.
+
 ## Was im Hintergrund passiert
 
 Der Bot speichert Einsendungen und Moderationsentscheidungen dauerhaft in PostgreSQL. Dateien liegen getrennt in einem privaten S3-kompatiblen Speicher und werden vor der Moderation auf erlaubte Typen, Größe und Schadsoftware geprüft.
@@ -35,9 +37,15 @@ Die Veröffentlichung läuft als eigener Hintergrundauftrag. Sollte Discord, der
 
 Moderationsbuttons funktionieren nur im festgelegten Moderationschannel und nur für die hinterlegten Rollen. Jede Entscheidung wird mit Zeitpunkt und Discord-Account festgehalten.
 
+Damit der private Chat angenehm bleibt, begrenzt der Bot schnelle Nachrichtenfolgen pro Account. Die Grenze gilt nur kurzzeitig und verhindert, dass eine einzelne Person den Bot oder die Moderation mit sehr vielen Nachrichten blockiert.
+
+Unfertige Entwürfe und abgelehnte Einsendungen werden nach der eingestellten Aufbewahrungsfrist bereinigt. Dabei löscht der Bot zuerst die privaten Dateien aus dem Dateispeicher und entfernt danach den Inhalt aus der Datenbank; der Status im Verlauf bleibt nachvollziehbar.
+
 ## Betrieb mit Docker
 
 Der Bot wird mit Docker Compose betrieben. Dabei laufen Bot, Veröffentlichungs-Worker, PostgreSQL und ClamAV getrennt voneinander. Für Anhänge wird ein privater S3-Bucket verwendet; MinIO kann für lokale Tests genutzt werden.
+
+Das Bot-Image basiert auf einem fest gepinnten Node-Image. Die übrigen Dienst-Images sollten bei einem geplanten Wartungstermin geprüft und ebenfalls gezielt aktualisiert werden, statt unkontrolliert mit einem neuen Tag zu starten.
 
 Vor dem ersten Start:
 
@@ -49,6 +57,12 @@ Vor dem ersten Start:
 ~~~bash
 docker compose run --rm migrate
 docker compose up -d bot worker
+~~~
+
+Nach dem ersten Start die privaten Slash-Befehle registrieren:
+
+~~~bash
+docker compose run --rm bot node dist/discord/register-commands.js
 ~~~
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Administrator-Rechte sind nicht nötig.
