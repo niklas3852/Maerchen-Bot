@@ -12,8 +12,8 @@ import {
 
 import type { AppConfig } from '../../config/env.js';
 import { ConflictError, UserFacingError } from '../../domain/errors.js';
-import type { Submission, SubmissionDetail } from '../../domain/submission.js';
-import type { SubmissionRepository } from '../../db/repository.js';
+import type { SubmissionDetail } from '../../domain/submission.js';
+import type { NewAttachment, SubmissionRepository } from '../../db/repository.js';
 import { draftDashboard, draftPreview, startIntakeComponents } from '../../discord/messages.js';
 import type { AttachmentService } from '../../services/attachment-service.js';
 import {
@@ -87,20 +87,19 @@ export function createStartModal(authorId: string, secret: string): ModalBuilder
     );
 }
 
-function renameModal(authorId: string, submission: Submission, secret: string): ModalBuilder {
+function renameModal(authorId: string, submissionId: string, secret: string): ModalBuilder {
+  const title = new TextInputBuilder()
+    .setCustomId('title')
+    .setLabel('Titel')
+    .setStyle(TextInputStyle.Short)
+    .setPlaceholder('Neuen Titel eingeben')
+    .setMaxLength(180)
+    .setRequired(true);
   return new ModalBuilder()
-    .setCustomId(createIntakeModalId({ action: 'rename', authorId, submissionId: submission.id }, secret))
+    .setCustomId(createIntakeModalId({ action: 'rename', authorId, submissionId }, secret))
     .setTitle('Titel ändern')
     .addComponents(
-      new ActionRowBuilder<TextInputBuilder>().addComponents(
-        new TextInputBuilder()
-          .setCustomId('title')
-          .setLabel('Titel')
-          .setStyle(TextInputStyle.Short)
-          .setValue(submission.title ?? '')
-          .setMaxLength(180)
-          .setRequired(true)
-      )
+      new ActionRowBuilder<TextInputBuilder>().addComponents(title)
     );
 }
 
@@ -187,7 +186,7 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   if (isCancelCommand(text)) {
     await dependencies.repository.cancelDraft(draft.id, message.author.id);
     await message.reply({
-      content: 'Dein Entwurf wurde gelöscht und nicht an das Team geschickt.',
+      content: 'Dein Entwurf wird nicht an das Team geschickt. Seine gespeicherten Inhalte werden jetzt sicher entfernt.',
       allowedMentions: { repliedUser: false }
     });
     return;
@@ -234,41 +233,37 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
     return;
   }
 
-  const attachments = [];
-  for (const attachment of message.attachments.values()) {
-    attachments.push(
-      await dependencies.attachments.ingest(draft.id, message.id, {
-        id: attachment.id,
-        url: attachment.url,
-        name: attachment.name ?? 'attachment',
-        contentType: attachment.contentType,
-        size: attachment.size
-      })
+  const attachments: NewAttachment[] = [];
+  try {
+    for (const attachment of message.attachments.values()) {
+      attachments.push(
+        await dependencies.attachments.ingest(draft.id, message.id, {
+          id: attachment.id,
+          url: attachment.url,
+          name: attachment.name ?? 'attachment',
+          contentType: attachment.contentType,
+          size: attachment.size
+        })
+      );
+    }
+
+    const result = await dependencies.repository.appendPart(
+      draft.id,
+      message.author.id,
+      message.id,
+      text,
+      attachments,
+      dependencies.config.maxSubmissionCharacters,
+      dependencies.config.maxFilesPerSubmission
     );
+    if (result === 'already_processed') {
+      await dependencies.attachments.discard(attachments);
+    }
+  } catch (error) {
+    await dependencies.attachments.discard(attachments);
+    throw error;
   }
-
-  await dependencies.repository.appendPart(
-    draft.id,
-    message.author.id,
-    message.id,
-    text,
-    attachments,
-    dependencies.config.maxSubmissionCharacters,
-    dependencies.config.maxFilesPerSubmission
-  );
   await replyWithDashboard(message, draft.id, dependencies);
-}
-
-async function showExistingDraft(
-  interaction: ButtonInteraction,
-  draft: Submission,
-  dependencies: IntakeDependencies
-): Promise<void> {
-  if (draft.draftStage === 'TITLE') {
-    await interaction.reply('Dieser Entwurf wartet noch auf seinen Titel. Schreib ihn einfach als nächste Nachricht.');
-    return;
-  }
-  await interaction.reply(draftDashboard(await detailOrThrow(dependencies.repository, draft.id), dependencies.config.interactionSigningSecret));
 }
 
 export async function handleIntakeButton(
@@ -285,19 +280,15 @@ export async function handleIntakeButton(
       return true;
     }
     if (interaction.customId === 'home:history') {
+      await interaction.deferReply();
       const history = await dependencies.repository.listForAuthor(interaction.user.id, 1, historyPageSize);
-      await interaction.reply(
+      await interaction.editReply(
         historyMessage(interaction.user.id, 1, history, dependencies.config.interactionSigningSecret)
       );
       return true;
     }
     if (interaction.customId === 'home:start') {
-      const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
-      if (draft) {
-        await showExistingDraft(interaction, draft, dependencies);
-      } else {
-        await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
-      }
+      await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
       return true;
     }
     await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
@@ -314,21 +305,14 @@ export async function handleIntakeButton(
     return true;
   }
 
-  const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
-  if (!draft || draft.id !== payload.submissionId) {
-    await interaction.reply({
-      content: 'Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.',
-      ephemeral: true
-    });
-    return true;
-  }
-
   if (payload.action === 'rename') {
-    await interaction.showModal(renameModal(interaction.user.id, draft, dependencies.config.interactionSigningSecret));
+    await interaction.showModal(
+      renameModal(interaction.user.id, payload.submissionId, dependencies.config.interactionSigningSecret)
+    );
     return true;
   }
   if (payload.action === 'add' || payload.action === 'addText') {
-    await interaction.showModal(addTextModal(interaction.user.id, draft.id, dependencies.config.interactionSigningSecret));
+    await interaction.showModal(addTextModal(interaction.user.id, payload.submissionId, dependencies.config.interactionSigningSecret));
     return true;
   }
   if (payload.action === 'addFiles') {
@@ -339,12 +323,18 @@ export async function handleIntakeButton(
     return true;
   }
   if (payload.action === 'editText') {
-    const parts = await dependencies.repository.listEditableTextParts(draft.id, interaction.user.id);
-    if (parts.length === 0) {
-      await interaction.reply({ content: 'Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.', ephemeral: true });
+    await interaction.deferReply({ ephemeral: true });
+    const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
+    if (!draft || draft.id !== payload.submissionId) {
+      await interaction.editReply('Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.');
       return true;
     }
-    await interaction.reply({
+    const parts = await dependencies.repository.listEditableTextParts(draft.id, interaction.user.id);
+    if (parts.length === 0) {
+      await interaction.editReply('Für diesen Entwurf gibt es noch keinen Text zum Bearbeiten.');
+      return true;
+    }
+    await interaction.editReply({
       content: '🖊️ Welchen Textabschnitt möchtest du bearbeiten?',
       components: [
         new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -361,26 +351,35 @@ export async function handleIntakeButton(
               }))
             )
         )
-      ],
-      ephemeral: true
+      ]
     });
     return true;
   }
 
   await interaction.deferUpdate();
-  const detail = await detailOrThrow(dependencies.repository, draft.id);
+  const draft = await dependencies.repository.getOpenDraft(interaction.user.id);
+  if (!draft || draft.id !== payload.submissionId) {
+    const submission = await dependencies.repository.getSubmissionForAuthor(payload.submissionId, interaction.user.id);
+    const content = submission?.status === 'IN_REVIEW'
+      ? '📨 Diese Einsendung ist bereits sicher beim Team und wird geprüft.'
+      : 'Dieser Entwurf ist nicht mehr offen. Über „Meine Einsendungen“ siehst du den aktuellen Stand.';
+    await interaction.editReply({ content, embeds: [], components: [] });
+    return true;
+  }
   if (payload.action === 'preview') {
+    const detail = await detailOrThrow(dependencies.repository, draft.id);
     await interaction.editReply(draftPreview(detail, dependencies.config.interactionSigningSecret));
     return true;
   }
   if (payload.action === 'back') {
+    const detail = await detailOrThrow(dependencies.repository, draft.id);
     await interaction.editReply(draftDashboard(detail, dependencies.config.interactionSigningSecret));
     return true;
   }
   if (payload.action === 'cancel') {
     await dependencies.repository.cancelDraft(draft.id, interaction.user.id);
     await interaction.editReply({
-      content: 'Dein Entwurf wurde gelöscht und nicht an das Team geschickt.',
+      content: 'Dein Entwurf wird nicht an das Team geschickt. Seine gespeicherten Inhalte werden jetzt sicher entfernt.',
       embeds: [],
       components: []
     });
@@ -440,22 +439,30 @@ export async function handleIntakeModal(
     return false;
   }
 
-  if (interaction.customId.startsWith('text-edit:')) {
+  const isTextEdit = interaction.customId.startsWith('text-edit:');
+  const isIntakeModal = interaction.customId.startsWith('intake-modal:');
+  if (!isTextEdit && !isIntakeModal) {
+    return false;
+  }
+
+  await interaction.deferReply();
+
+  if (isTextEdit) {
     const editPayload = parseTextEditModalId(interaction.customId, dependencies.config.interactionSigningSecret);
     if (!editPayload || editPayload.authorId !== interaction.user.id) {
-      await interaction.reply({ content: 'Dieses Formular ist nicht mehr gültig.', ephemeral: true });
+      await interaction.editReply('Dieses Formular ist nicht mehr gültig.');
       return true;
     }
 
     const content = interaction.fields.getTextInputValue('content').trim();
     if (!textIsValid(content)) {
-      await interaction.reply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
+      await interaction.editReply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
       return true;
     }
 
     const part = await dependencies.repository.getEditableTextPart(interaction.user.id, editPayload.partId);
     if (!part) {
-      await interaction.reply('Dieser Textabschnitt kann nicht mehr bearbeitet werden.');
+      await interaction.editReply('Dieser Textabschnitt kann nicht mehr bearbeitet werden.');
       return true;
     }
     await dependencies.repository.updateTextPart(
@@ -464,7 +471,7 @@ export async function handleIntakeModal(
       content,
       dependencies.config.maxSubmissionCharacters
     );
-    await interaction.reply(
+    await interaction.editReply(
       draftDashboard(
         await detailOrThrow(dependencies.repository, part.submissionId),
         dependencies.config.interactionSigningSecret
@@ -473,20 +480,16 @@ export async function handleIntakeModal(
     return true;
   }
 
-  if (!interaction.customId.startsWith('intake-modal:')) {
-    return false;
-  }
-
   const payload = parseIntakeModalId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || payload.authorId !== interaction.user.id) {
-    await interaction.reply({ content: 'Dieses Formular ist nicht mehr gültig.', ephemeral: true });
+    await interaction.editReply('Dieses Formular ist nicht mehr gültig.');
     return true;
   }
 
   if (payload.action === 'addText') {
     const content = interaction.fields.getTextInputValue('content').trim();
     if (!textIsValid(content)) {
-      await interaction.reply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
+      await interaction.editReply('Bitte gib einen Text mit höchstens 4.000 Zeichen ein.');
       return true;
     }
     await dependencies.repository.appendPart(
@@ -498,7 +501,7 @@ export async function handleIntakeModal(
       dependencies.config.maxSubmissionCharacters,
       dependencies.config.maxFilesPerSubmission
     );
-    await interaction.reply(
+    await interaction.editReply(
       draftDashboard(
         await detailOrThrow(dependencies.repository, payload.submissionId!),
         dependencies.config.interactionSigningSecret
@@ -509,54 +512,36 @@ export async function handleIntakeModal(
 
   const title = interaction.fields.getTextInputValue('title').trim();
   if (!titleIsValid(title)) {
-    await interaction.reply('Bitte gib einen Titel mit höchstens 180 Zeichen ein.');
+    await interaction.editReply('Bitte gib einen Titel mit höchstens 180 Zeichen ein.');
     return true;
   }
 
   if (payload.action === 'rename') {
     await dependencies.repository.renameDraft(payload.submissionId!, interaction.user.id, title);
     const detail = await detailOrThrow(dependencies.repository, payload.submissionId!);
-    await interaction.reply(draftDashboard(detail, dependencies.config.interactionSigningSecret));
+    await interaction.editReply(draftDashboard(detail, dependencies.config.interactionSigningSecret));
     return true;
   }
 
-  const existing = await dependencies.repository.getOpenDraft(interaction.user.id);
-  if (existing) {
-    if (existing.draftStage === 'TITLE') {
-      await interaction.reply('Dieser Entwurf wartet noch auf seinen Titel. Schreib ihn einfach als nächste Nachricht.');
-    } else {
-      await interaction.reply(
-        draftDashboard(
-          await detailOrThrow(dependencies.repository, existing.id),
-          dependencies.config.interactionSigningSecret
-        )
-      );
-    }
-    return true;
-  }
-
-  const draft = await dependencies.repository.createDraft({
+  const content = interaction.fields.getTextInputValue('content').trim();
+  const result = await dependencies.repository.createDraftWithInitialContent({
     guildId: dependencies.config.discordGuildId,
     authorId: interaction.user.id,
     authorTag: interaction.user.tag,
-    dailyLimit: dependencies.config.maxSubmissionsPerDay
+    title,
+    content,
+    interactionId: interaction.id,
+    dailyLimit: dependencies.config.maxSubmissionsPerDay,
+    maxCharacters: dependencies.config.maxSubmissionCharacters
   });
-  await dependencies.repository.setTitle(draft.id, interaction.user.id, title);
-  const content = interaction.fields.getTextInputValue('content').trim();
-  if (content) {
-    await dependencies.repository.appendPart(
-      draft.id,
-      interaction.user.id,
-      interaction.id,
-      content,
-      [],
-      dependencies.config.maxSubmissionCharacters,
-      dependencies.config.maxFilesPerSubmission
-    );
-  }
-
-  await interaction.reply(
-    draftDashboard(await detailOrThrow(dependencies.repository, draft.id), dependencies.config.interactionSigningSecret)
+  const dashboard = draftDashboard(
+    await detailOrThrow(dependencies.repository, result.submission.id),
+    dependencies.config.interactionSigningSecret
+  );
+  await interaction.editReply(
+    result.kind === 'existing'
+      ? { ...dashboard, content: '📝 Du hast bereits einen offenen Entwurf. Hier kannst du ihn direkt weiter bearbeiten.' }
+      : dashboard
   );
   return true;
 }

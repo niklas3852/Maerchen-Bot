@@ -40,7 +40,7 @@ Moderationsbuttons funktionieren nur im festgelegten Moderationschannel und nur 
 
 Damit der private Chat angenehm bleibt, begrenzt der Bot schnelle Nachrichtenfolgen pro Account. Die Grenze gilt nur kurzzeitig und verhindert, dass eine einzelne Person den Bot oder die Moderation mit sehr vielen Nachrichten blockiert.
 
-Unfertige Entwürfe und abgelehnte Einsendungen werden nach der eingestellten Aufbewahrungsfrist bereinigt. Dabei löscht der Bot zuerst die privaten Dateien aus dem Dateispeicher und entfernt danach den Inhalt aus der Datenbank; der Status im Verlauf bleibt nachvollziehbar.
+Abgebrochene Entwürfe werden direkt im Hintergrund bereinigt. Unfertige Entwürfe und abgelehnte Einsendungen folgen der eingestellten Aufbewahrungsfrist. Dabei löscht der Bot zuerst die privaten Dateien aus dem Dateispeicher und entfernt danach den Inhalt aus der Datenbank; der Status im Verlauf bleibt nachvollziehbar.
 
 ## Betrieb mit Docker
 

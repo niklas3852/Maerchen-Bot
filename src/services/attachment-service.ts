@@ -52,6 +52,10 @@ export class AttachmentService {
     };
   }
 
+  async discard(attachments: readonly NewAttachment[]): Promise<void> {
+    await Promise.allSettled(attachments.map(async (attachment) => this.storage.delete(attachment.storageKey)));
+  }
+
   private async downloadDiscordAttachment(url: string): Promise<Buffer> {
     const parsed = new URL(url);
     const safeHosts = new Set(['cdn.discordapp.com', 'media.discordapp.net']);

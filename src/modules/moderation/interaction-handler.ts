@@ -1,4 +1,5 @@
 import type { ButtonInteraction, GuildMember } from 'discord.js';
+import type pino from 'pino';
 
 import type { AppConfig } from '../../config/env.js';
 import type { SubmissionRepository } from '../../db/repository.js';
@@ -8,6 +9,7 @@ import { parseReviewButtonId } from '../../utils/interaction-id.js';
 export interface ModerationDependencies {
   config: Pick<AppConfig, 'discordGuildId' | 'moderationChannelId' | 'moderatorRoleIds' | 'interactionSigningSecret'>;
   repository: SubmissionRepository;
+  logger: pino.Logger;
 }
 
 function hasModeratorRole(member: GuildMember, allowedRoleIds: string[]): boolean {
@@ -65,25 +67,37 @@ export async function handleModerationButton(
     return true;
   }
 
+  let cardUpdated = true;
   const changed = await dependencies.repository.getDetail(payload.submissionId);
   if (changed) {
-    await interaction.message.edit({
-      embeds: [
-        moderationDecisionEmbed(
-          changed,
-          payload.action === 'approve' ? 'approved' : 'rejected',
-          interaction.user.tag
-        )
-      ],
-      components: moderationComponents(changed, dependencies.config.interactionSigningSecret, true),
-      allowedMentions: { parse: [] }
-    });
+    try {
+      await interaction.message.edit({
+        embeds: [
+          moderationDecisionEmbed(
+            changed,
+            payload.action === 'approve' ? 'approved' : 'rejected',
+            interaction.user.tag
+          )
+        ],
+        components: moderationComponents(changed, dependencies.config.interactionSigningSecret, true),
+        allowedMentions: { parse: [] }
+      });
+    } catch (error) {
+      cardUpdated = false;
+      dependencies.logger.error(
+        { err: error, interactionId: interaction.id, submissionId: payload.submissionId },
+        'moderation card update failed after a persisted decision'
+      );
+    }
   }
 
-  await interaction.editReply(
-    payload.action === 'approve'
+  const confirmation = payload.action === 'approve'
       ? 'Angenommen. Die Veröffentlichung wird jetzt zuverlässig im Hintergrund ausgeführt.'
-      : 'Abgelehnt. Die einsendende Person wird benachrichtigt.'
+      : 'Abgelehnt. Die einsendende Person wird benachrichtigt.';
+  await interaction.editReply(
+    cardUpdated
+      ? confirmation
+      : confirmation + ' Die Entscheidung wurde gespeichert; die Moderationskarte konnte nur nicht aktualisiert werden.'
   );
   return true;
 }

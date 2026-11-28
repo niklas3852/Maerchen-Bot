@@ -11,7 +11,11 @@ export class Database {
       ssl: config.databaseSsl ? { rejectUnauthorized: true } : false,
       max: 10,
       idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 15_000,
+      statement_timeout: 15_000,
+      lock_timeout: 5_000,
+      idle_in_transaction_session_timeout: 15_000
     });
   }
 

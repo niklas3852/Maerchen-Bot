@@ -12,7 +12,11 @@ export const submissionStatuses = [
 
 export type SubmissionStatus = (typeof submissionStatuses)[number];
 export type DraftStage = 'TITLE' | 'CONTENT' | 'COMPLETE';
-export type JobType = 'SEND_MODERATION_CARD' | 'PUBLISH_SUBMISSION' | 'NOTIFY_REJECTION';
+export type JobType =
+  | 'SEND_MODERATION_CARD'
+  | 'PUBLISH_SUBMISSION'
+  | 'NOTIFY_REJECTION'
+  | 'PURGE_CANCELLED_CONTENT';
 
 export interface Submission {
   id: string;

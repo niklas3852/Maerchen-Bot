@@ -41,6 +41,10 @@ export class PublicationWorker {
       await new Promise<void>((resolve) => this.client.once('ready', () => resolve()));
     }
     this.logger.info({ workerId: this.workerId }, 'publication worker connected');
+    const recoveredJobs = await this.repository.recoverDeadJobs();
+    if (recoveredJobs > 0) {
+      this.logger.warn({ recoveredJobs }, 'recovered previously dead outbox jobs');
+    }
 
     while (!this.stopped) {
       try {
@@ -58,9 +62,6 @@ export class PublicationWorker {
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Unknown worker error';
           this.logger.error({ err: error, jobId: job.id, type: job.type, submissionId: job.submissionId }, 'job failed');
-          if (job.type === 'PUBLISH_SUBMISSION' && job.attempts >= 10) {
-            await this.repository.markPublicationFailure(job.submissionId, message);
-          }
           await this.repository.retryJob(job.id, job.attempts, message);
         }
       } catch (error) {
@@ -116,7 +117,11 @@ export class PublicationWorker {
       await this.publish(job.submissionId);
       return;
     }
-    await this.notifyRejected(job.submissionId);
+    if (job.type === 'NOTIFY_REJECTION') {
+      await this.notifyRejected(job.submissionId);
+      return;
+    }
+    await this.purgeCancelledContent(job.submissionId);
   }
 
   private async sendModerationCard(submissionId: string): Promise<void> {
@@ -190,6 +195,17 @@ export class PublicationWorker {
         'Deine Einsendung ' + submission.reference + ' wurde leider nicht veröffentlicht. Danke, dass du mitgemacht hast.',
       allowedMentions: { parse: [] }
     });
+  }
+
+  private async purgeCancelledContent(submissionId: string): Promise<void> {
+    const candidate = await this.repository.getCancelledPurgeCandidate(submissionId);
+    if (!candidate) {
+      return;
+    }
+    for (const storageKey of candidate.storageKeys) {
+      await this.storage.delete(storageKey);
+    }
+    await this.repository.purgeSubmissionContent(submissionId);
   }
 
   private async requiredDetail(submissionId: string): Promise<SubmissionDetail> {

@@ -34,5 +34,12 @@ export const migrations: Migration[] = [
       'CREATE TABLE dm_rate_events (id UUID PRIMARY KEY, author_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());',
       'CREATE INDEX dm_rate_events_author_created_idx ON dm_rate_events (author_id, created_at);'
     ].join('\n')
+  },
+  {
+    id: '003_cancelled_content_cleanup',
+    sql: [
+      'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
+      "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT'));"
+    ].join('\n')
   }
 ];

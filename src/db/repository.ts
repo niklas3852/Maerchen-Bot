@@ -82,6 +82,12 @@ export interface SubmissionHistoryPage {
   total: number;
 }
 
+export type DraftStartResult =
+  | { kind: 'created'; submission: Submission }
+  | { kind: 'existing'; submission: Submission };
+
+export type AppendPartResult = 'stored' | 'already_processed';
+
 export interface PurgeCandidate {
   submissionId: string;
   storageKeys: string[];
@@ -159,7 +165,7 @@ function attachmentFromRow(row: AttachmentRow): SubmissionAttachment {
 
 function reference(): string {
   const year = new Date().getUTCFullYear();
-  return ['M', year, randomUUID().slice(0, 8).toUpperCase()].join('-');
+  return ['M', year, randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()].join('-');
 }
 
 export class SubmissionRepository {
@@ -172,6 +178,7 @@ export class SubmissionRepository {
     dailyLimit: number;
   }): Promise<Submission> {
     return this.database.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [input.authorId]);
       const existing = await client.query<SubmissionRow>(
         'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
         [input.authorId]
@@ -198,10 +205,91 @@ export class SubmissionRepository {
     });
   }
 
+  async createDraftWithInitialContent(input: {
+    guildId: string;
+    authorId: string;
+    authorTag: string;
+    title: string;
+    content: string;
+    interactionId: string;
+    dailyLimit: number;
+    maxCharacters: number;
+  }): Promise<DraftStartResult> {
+    return this.database.transaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [input.authorId]);
+      if (input.content.length > input.maxCharacters) {
+        throw new UserFacingError('Die Einsendung ist zu lang. Bitte kürze den Text und sende ihn erneut.');
+      }
+      const existing = await client.query<SubmissionRow>(
+        'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+        [input.authorId]
+      );
+      if (existing.rowCount === 1) {
+        const current = submissionFromRow(existing.rows[0]!);
+        if (current.draftStage !== 'TITLE') {
+          return { kind: 'existing', submission: current };
+        }
+
+        const resumed = await client.query<SubmissionRow>(
+          "UPDATE submissions SET title = $1, author_tag = $2, draft_stage = 'CONTENT', updated_at = NOW() WHERE id = $3 RETURNING " + submissionColumns,
+          [input.title, input.authorTag, current.id]
+        );
+        const submission = submissionFromRow(resumed.rows[0]!);
+        if (input.content) {
+          await client.query(
+            'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, 1) ON CONFLICT (discord_message_id) DO NOTHING',
+            [randomUUID(), submission.id, input.interactionId, input.content]
+          );
+        }
+        await this.audit(client, submission.id, 'USER', input.authorId, 'DRAFT_RESUMED', {
+          hasText: Boolean(input.content)
+        });
+        return { kind: 'created', submission };
+      }
+
+      const today = await client.query<{ count: string }>(
+        "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
+        [input.authorId]
+      );
+      if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
+        throw new UserFacingError('Du hast das tägliche Einsendungslimit erreicht. Bitte versuche es morgen erneut.');
+      }
+
+      const created = await client.query<SubmissionRow>(
+        "INSERT INTO submissions (id, reference, guild_id, author_id, author_tag, title, draft_stage) VALUES ($1, $2, $3, $4, $5, $6, 'CONTENT') RETURNING " + submissionColumns,
+        [randomUUID(), reference(), input.guildId, input.authorId, input.authorTag, input.title]
+      );
+      const submission = submissionFromRow(created.rows[0]!);
+      await this.audit(client, submission.id, 'USER', input.authorId, 'DRAFT_CREATED', { reference: submission.reference });
+
+      if (input.content) {
+        await client.query(
+          'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, 1)',
+          [randomUUID(), submission.id, input.interactionId, input.content]
+        );
+        await this.audit(client, submission.id, 'USER', input.authorId, 'CONTENT_ADDED', {
+          attachments: 0,
+          hasText: true,
+          source: 'initial_modal'
+        });
+      }
+
+      return { kind: 'created', submission };
+    });
+  }
+
   async getOpenDraft(authorId: string): Promise<Submission | null> {
     const result = await this.database.pool.query<SubmissionRow>(
       'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
       [authorId]
+    );
+    return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
+  }
+
+  async getSubmissionForAuthor(submissionId: string, authorId: string): Promise<Submission | null> {
+    const result = await this.database.pool.query<SubmissionRow>(
+      'SELECT ' + submissionColumns + ' FROM submissions WHERE id = $1 AND author_id = $2',
+      [submissionId, authorId]
     );
     return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
   }
@@ -274,14 +362,25 @@ export class SubmissionRepository {
     attachments: NewAttachment[],
     maxCharacters: number,
     maxAttachments: number
-  ): Promise<void> {
-    await this.database.transaction(async (client) => {
+  ): Promise<AppendPartResult> {
+    return this.database.transaction(async (client) => {
       const locked = await client.query<SubmissionRow>(
         "SELECT " + submissionColumns + " FROM submissions WHERE id = $1 AND author_id = $2 AND status = 'DRAFT' AND draft_stage = 'CONTENT' FOR UPDATE",
         [submissionId, authorId]
       );
       if (locked.rowCount !== 1) {
         throw new ConflictError('Der Entwurf ist nicht mehr offen.');
+      }
+
+      const duplicate = await client.query<{ submission_id: string }>(
+        'SELECT submission_id FROM submission_parts WHERE discord_message_id = $1',
+        [discordMessageId]
+      );
+      if (duplicate.rowCount === 1) {
+        if (duplicate.rows[0]!.submission_id === submissionId) {
+          return 'already_processed';
+        }
+        throw new ConflictError('Diese Nachricht wurde bereits einer anderen Einsendung zugeordnet.');
       }
 
       const existing = await client.query<{ total: string; ordinal: number }>(
@@ -301,13 +400,10 @@ export class SubmissionRepository {
         throw new UserFacingError('Eine Einsendung darf höchstens ' + maxAttachments + ' Dateien enthalten.');
       }
 
-      const inserted = await client.query(
-        'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (discord_message_id) DO NOTHING RETURNING id',
+      await client.query(
+        'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, $5)',
         [randomUUID(), submissionId, discordMessageId, content, aggregate.ordinal + 1]
       );
-      if (inserted.rowCount !== 1) {
-        return;
-      }
 
       for (const attachment of attachments) {
         await client.query(
@@ -332,6 +428,7 @@ export class SubmissionRepository {
         attachments: attachments.length,
         hasText: Boolean(content.trim())
       });
+      return 'stored';
     });
   }
 
@@ -386,11 +483,24 @@ export class SubmissionRepository {
   }
 
   async cancelDraft(submissionId: string, authorId: string): Promise<boolean> {
-    const result = await this.database.pool.query(
-      "UPDATE submissions SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1 AND author_id = $2 AND status = 'DRAFT'",
-      [submissionId, authorId]
-    );
-    return result.rowCount === 1;
+    return this.database.transaction(async (client) => {
+      const locked = await client.query<SubmissionRow>(
+        'SELECT ' + submissionColumns + " FROM submissions WHERE id = $1 AND author_id = $2 FOR UPDATE",
+        [submissionId, authorId]
+      );
+      const current = locked.rows[0];
+      if (!current || current.status !== 'DRAFT') {
+        return false;
+      }
+
+      await client.query(
+        "UPDATE submissions SET status = 'CANCELLED', draft_stage = 'COMPLETE', updated_at = NOW() WHERE id = $1",
+        [submissionId]
+      );
+      await this.enqueue(client, submissionId, 'PURGE_CANCELLED_CONTENT', 'cancelled-content:' + submissionId, {});
+      await this.audit(client, submissionId, 'USER', authorId, 'DRAFT_CANCELLED', {});
+      return true;
+    });
   }
 
   async submitDraft(submissionId: string, authorId: string): Promise<Submission> {
@@ -555,12 +665,29 @@ export class SubmissionRepository {
   }
 
   async retryJob(jobId: string, attempts: number, error: string): Promise<void> {
-    const terminal = attempts >= 10;
     const delaySeconds = Math.min(3600, Math.max(5, 2 ** Math.min(attempts, 10)));
     await this.database.pool.query(
       "UPDATE outbox_jobs SET status = $1::outbox_status, locked_by = NULL, locked_until = NULL, run_at = NOW() + ($2 * INTERVAL '1 second'), last_error = $3, updated_at = NOW() WHERE id = $4",
-      [terminal ? 'DEAD' : 'RETRY', delaySeconds, error.slice(0, 1_000), jobId]
+      ['RETRY', delaySeconds, error.slice(0, 1_000), jobId]
     );
+  }
+
+  async recoverDeadJobs(): Promise<number> {
+    return this.database.transaction(async (client) => {
+      const result = await client.query<{ type: JobType; submission_id: string }>(
+        "UPDATE outbox_jobs SET status = 'RETRY', locked_by = NULL, locked_until = NULL, run_at = NOW(), updated_at = NOW() WHERE status = 'DEAD' RETURNING type, submission_id"
+      );
+      const publicationIds = result.rows
+        .filter((job) => job.type === 'PUBLISH_SUBMISSION')
+        .map((job) => job.submission_id);
+      if (publicationIds.length > 0) {
+        await client.query(
+          "UPDATE submissions SET status = 'PUBLISHING', updated_at = NOW() WHERE id = ANY($1::uuid[]) AND status = 'PUBLISH_FAILED'",
+          [publicationIds]
+        );
+      }
+      return result.rowCount ?? 0;
+    });
   }
 
   async heartbeat(workerId: string): Promise<void> {
@@ -596,6 +723,17 @@ export class SubmissionRepository {
     }));
   }
 
+  async getCancelledPurgeCandidate(submissionId: string): Promise<PurgeCandidate | null> {
+    const result = await this.database.pool.query<{ storage_keys: string[] | null }>(
+      "SELECT COALESCE(array_agg(attachments.storage_key) FILTER (WHERE attachments.storage_key IS NOT NULL), ARRAY[]::text[]) AS storage_keys FROM submissions LEFT JOIN attachments ON attachments.submission_id = submissions.id WHERE submissions.id = $1 AND submissions.status = 'CANCELLED' AND submissions.content_purged_at IS NULL GROUP BY submissions.id",
+      [submissionId]
+    );
+    if (result.rowCount !== 1) {
+      return null;
+    }
+    return { submissionId, storageKeys: result.rows[0]!.storage_keys ?? [] };
+  }
+
   async purgeSubmissionContent(submissionId: string): Promise<boolean> {
     return this.database.transaction(async (client) => {
       const locked = await client.query<{ status: string; content_purged_at: Date | null }>(
@@ -606,7 +744,7 @@ export class SubmissionRepository {
       if (
         !current ||
         current.content_purged_at ||
-        (current.status !== 'EXPIRED' && current.status !== 'REJECTED')
+        (current.status !== 'EXPIRED' && current.status !== 'REJECTED' && current.status !== 'CANCELLED')
       ) {
         return false;
       }

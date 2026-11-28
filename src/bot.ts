@@ -156,7 +156,8 @@ async function main(): Promise<void> {
 
       const handledByModeration = await handleModerationButton(interaction as ButtonInteraction, {
         config,
-        repository
+        repository,
+        logger
       });
       if (!handledByModeration) {
         await interaction.reply({ content: 'Diese Schaltfläche ist nicht mehr gültig. Bitte öffne eine neue Übersicht.', ephemeral: true });
