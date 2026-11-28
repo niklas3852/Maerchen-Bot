@@ -1,0 +1,202 @@
+import { ChannelType, Client, GatewayIntentBits, type GuildTextBasedChannel } from 'discord.js';
+import { randomUUID } from 'node:crypto';
+
+import type pino from 'pino';
+
+import type { AppConfig } from '../../config/env.js';
+import type { ClaimedJob, SubmissionRepository } from '../../db/repository.js';
+import { moderationMessage, publicMessage } from '../../discord/messages.js';
+import type { SubmissionDetail } from '../../domain/submission.js';
+import { ObjectStorage } from '../../services/object-storage.js';
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+export class PublicationWorker {
+  private readonly client = new Client({ intents: [GatewayIntentBits.Guilds] });
+  private stopped = false;
+  private readonly workerId = 'worker-' + randomUUID();
+
+  constructor(
+    private readonly config: Pick<
+      AppConfig,
+      | 'discordToken'
+      | 'moderationChannelId'
+      | 'publicChannelId'
+      | 'interactionSigningSecret'
+      | 'maxDraftAgeHours'
+    >,
+    private readonly repository: SubmissionRepository,
+    private readonly storage: ObjectStorage,
+    private readonly logger: pino.Logger
+  ) {}
+
+  async start(): Promise<void> {
+    await this.client.login(this.config.discordToken);
+    if (!this.client.isReady()) {
+      await new Promise<void>((resolve) => this.client.once('ready', () => resolve()));
+    }
+    this.logger.info({ workerId: this.workerId }, 'publication worker connected');
+
+    while (!this.stopped) {
+      try {
+        await this.repository.heartbeat(this.workerId);
+        await this.repository.expireDrafts(this.config.maxDraftAgeHours);
+        const job = await this.repository.claimNextJob(this.workerId);
+        if (!job) {
+          await wait(1_000);
+          continue;
+        }
+
+        try {
+          await this.dispatch(job);
+          await this.repository.completeJob(job.id);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Unknown worker error';
+          this.logger.error({ err: error, jobId: job.id, type: job.type, submissionId: job.submissionId }, 'job failed');
+          if (job.type === 'PUBLISH_SUBMISSION' && job.attempts >= 10) {
+            await this.repository.markPublicationFailure(job.submissionId, message);
+          }
+          await this.repository.retryJob(job.id, job.attempts, message);
+        }
+      } catch (error) {
+        this.logger.error({ err: error }, 'worker iteration failed');
+        await wait(2_000);
+      }
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.client.destroy();
+  }
+
+  isReady(): boolean {
+    return !this.stopped && this.client.isReady();
+  }
+
+  private async dispatch(job: ClaimedJob): Promise<void> {
+    if (job.type === 'SEND_MODERATION_CARD') {
+      await this.sendModerationCard(job.submissionId);
+      return;
+    }
+    if (job.type === 'PUBLISH_SUBMISSION') {
+      await this.publish(job.submissionId);
+      return;
+    }
+    await this.notifyRejected(job.submissionId);
+  }
+
+  private async sendModerationCard(submissionId: string): Promise<void> {
+    const submission = await this.requiredDetail(submissionId);
+    if (submission.moderationMessageId || submission.status !== 'IN_REVIEW') {
+      return;
+    }
+
+    const channel = await this.textChannel(this.config.moderationChannelId);
+    const recovered = await this.findExistingMessage(channel, 'Interne Referenz: ' + submission.id);
+    if (recovered) {
+      await this.repository.recordModerationMessage(submission.id, recovered.id);
+      return;
+    }
+
+    const message = await channel.send({
+      ...moderationMessage(submission, this.config.interactionSigningSecret),
+      files: await this.discordFiles(submission)
+    });
+    await this.repository.recordModerationMessage(submission.id, message.id);
+  }
+
+  private async publish(submissionId: string): Promise<void> {
+    let submission = await this.requiredDetail(submissionId);
+    if (submission.status === 'PUBLISHED' && submission.publicMessageId) {
+      await this.notifyAccepted(submission);
+      return;
+    }
+    if (submission.status === 'APPROVED') {
+      await this.repository.markPublishing(submissionId);
+      submission = await this.requiredDetail(submissionId);
+    }
+    if (submission.status !== 'PUBLISHING') {
+      return;
+    }
+
+    const channel = await this.textChannel(this.config.publicChannelId);
+    const marker = 'Einsendung ' + submission.reference;
+    const recovered = await this.findExistingMessage(channel, marker);
+    if (recovered) {
+      await this.repository.markPublished(submission.id, recovered.id);
+      await this.notifyAccepted(submission);
+      return;
+    }
+
+    const published = await channel.send({
+      ...publicMessage(submission),
+      files: await this.discordFiles(submission)
+    });
+    await this.repository.markPublished(submission.id, published.id);
+    await this.notifyAccepted(submission);
+  }
+
+  private async notifyAccepted(submission: SubmissionDetail): Promise<void> {
+    const user = await this.client.users.fetch(submission.authorId);
+    await user.send({
+      content:
+        'Deine Einsendung ' + submission.reference + ' wurde veröffentlicht. Vielen Dank fürs Mitmachen!',
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  private async notifyRejected(submissionId: string): Promise<void> {
+    const submission = await this.requiredDetail(submissionId);
+    if (submission.status !== 'REJECTED') {
+      return;
+    }
+    const user = await this.client.users.fetch(submission.authorId);
+    await user.send({
+      content:
+        'Deine Einsendung ' + submission.reference + ' wurde leider nicht veröffentlicht. Danke, dass du mitgemacht hast.',
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  private async requiredDetail(submissionId: string): Promise<SubmissionDetail> {
+    const submission = await this.repository.getDetail(submissionId);
+    if (!submission) {
+      throw new Error('Submission does not exist: ' + submissionId);
+    }
+    return submission;
+  }
+
+  private async textChannel(id: string): Promise<GuildTextBasedChannel> {
+    const channel = await this.client.channels.fetch(id);
+    if (
+      !channel ||
+      !channel.isTextBased() ||
+      channel.type === ChannelType.DM ||
+      channel.type === ChannelType.GroupDM
+    ) {
+      throw new Error('Configured channel is not text-based: ' + id);
+    }
+    return channel as GuildTextBasedChannel;
+  }
+
+  private async discordFiles(submission: SubmissionDetail): Promise<{ attachment: Buffer; name: string }[]> {
+    return Promise.all(
+      submission.attachments.map(async (attachment) => ({
+        attachment: await this.storage.get(attachment.storageKey),
+        name: attachment.safeName
+      }))
+    );
+  }
+
+  private async findExistingMessage(channel: GuildTextBasedChannel, marker: string) {
+    const messages = await channel.messages.fetch({ limit: 100 });
+    return messages.find(
+      (message) =>
+        message.author.id === this.client.user?.id &&
+        message.embeds.some((embed) => embed.footer?.text.includes(marker))
+    );
+  }
+}

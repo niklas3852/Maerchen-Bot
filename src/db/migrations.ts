@@ -1,0 +1,29 @@
+export interface Migration {
+  id: string;
+  sql: string;
+}
+
+const initialSchema = [
+  "CREATE TYPE submission_status AS ENUM ('DRAFT', 'IN_REVIEW', 'APPROVED', 'REJECTED', 'PUBLISHING', 'PUBLISHED', 'PUBLISH_FAILED', 'CANCELLED', 'EXPIRED');",
+  "CREATE TYPE outbox_status AS ENUM ('PENDING', 'PROCESSING', 'RETRY', 'COMPLETED', 'DEAD');",
+  "CREATE TABLE submissions (id UUID PRIMARY KEY, reference TEXT NOT NULL UNIQUE, guild_id TEXT NOT NULL, author_id TEXT NOT NULL, author_tag TEXT NOT NULL, title TEXT, status submission_status NOT NULL DEFAULT 'DRAFT', draft_stage TEXT NOT NULL DEFAULT 'TITLE' CHECK (draft_stage IN ('TITLE', 'CONTENT', 'COMPLETE')), review_version INTEGER NOT NULL DEFAULT 1 CHECK (review_version > 0), moderation_message_id TEXT UNIQUE, public_message_id TEXT UNIQUE, reviewed_by TEXT, reviewed_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+  "CREATE INDEX submissions_author_open_idx ON submissions (author_id, created_at DESC) WHERE status = 'DRAFT';",
+  "CREATE UNIQUE INDEX submissions_one_open_draft_per_author_idx ON submissions (author_id) WHERE status = 'DRAFT';",
+  "CREATE INDEX submissions_status_created_idx ON submissions (status, created_at DESC);",
+  "CREATE TABLE submission_parts (id UUID PRIMARY KEY, submission_id UUID NOT NULL REFERENCES submissions(id) ON DELETE CASCADE, discord_message_id TEXT NOT NULL UNIQUE, content TEXT NOT NULL DEFAULT '', ordinal INTEGER NOT NULL CHECK (ordinal > 0), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (submission_id, ordinal));",
+  "CREATE TABLE attachments (id UUID PRIMARY KEY, submission_id UUID NOT NULL REFERENCES submissions(id) ON DELETE CASCADE, source_message_id TEXT NOT NULL, original_name TEXT NOT NULL, safe_name TEXT NOT NULL, declared_mime TEXT, detected_mime TEXT NOT NULL, size_bytes BIGINT NOT NULL CHECK (size_bytes > 0), sha256 TEXT NOT NULL, storage_key TEXT NOT NULL UNIQUE, scan_status TEXT NOT NULL CHECK (scan_status IN ('CLEAN')), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+  "CREATE INDEX attachments_submission_idx ON attachments (submission_id, created_at);",
+  "CREATE TABLE review_decisions (id UUID PRIMARY KEY, submission_id UUID NOT NULL REFERENCES submissions(id) ON DELETE RESTRICT, action TEXT NOT NULL CHECK (action IN ('APPROVE', 'REJECT')), moderator_id TEXT NOT NULL, moderator_tag TEXT NOT NULL, reason TEXT, review_version INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (submission_id));",
+  "CREATE TABLE outbox_jobs (id UUID PRIMARY KEY, type TEXT NOT NULL CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_REJECTION')), submission_id UUID NOT NULL REFERENCES submissions(id) ON DELETE CASCADE, dedupe_key TEXT NOT NULL UNIQUE, payload JSONB NOT NULL DEFAULT '{}'::jsonb, status outbox_status NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0), run_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), locked_by TEXT, locked_until TIMESTAMPTZ, last_error TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+  "CREATE INDEX outbox_claim_idx ON outbox_jobs (status, run_at) WHERE status IN ('PENDING', 'RETRY');",
+  "CREATE TABLE audit_events (id UUID PRIMARY KEY, submission_id UUID REFERENCES submissions(id) ON DELETE SET NULL, actor_type TEXT NOT NULL CHECK (actor_type IN ('USER', 'MODERATOR', 'SYSTEM')), actor_id TEXT, event_type TEXT NOT NULL, metadata JSONB NOT NULL DEFAULT '{}'::jsonb, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());",
+  "CREATE INDEX audit_events_submission_idx ON audit_events (submission_id, created_at);",
+  "CREATE TABLE worker_heartbeats (worker_id TEXT PRIMARY KEY, observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW());"
+].join('\n');
+
+export const migrations: Migration[] = [
+  {
+    id: '001_initial_schema',
+    sql: initialSchema
+  }
+];

@@ -1,0 +1,49 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+
+export type ReviewAction = 'approve' | 'reject';
+
+export interface ReviewButtonPayload {
+  action: ReviewAction;
+  submissionId: string;
+  reviewVersion: number;
+}
+
+function signature(body: string, secret: string): string {
+  return createHmac('sha256', secret).update(body).digest('base64url').slice(0, 16);
+}
+
+export function createReviewButtonId(payload: ReviewButtonPayload, secret: string): string {
+  const body = ['review', payload.action, payload.submissionId, payload.reviewVersion].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseReviewButtonId(customId: string, secret: string): ReviewButtonPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 5 || parts[0] !== 'review') {
+    return null;
+  }
+
+  const action = parts[1];
+  const submissionId = parts[2];
+  const reviewVersion = Number(parts[3]);
+  const suppliedSignature = parts[4];
+  if (
+    (action !== 'approve' && action !== 'reject') ||
+    !submissionId ||
+    !Number.isSafeInteger(reviewVersion) ||
+    reviewVersion < 1 ||
+    !suppliedSignature
+  ) {
+    return null;
+  }
+
+  const body = ['review', action, submissionId, reviewVersion].join(':');
+  const expectedSignature = signature(body, secret);
+  const expected = Buffer.from(expectedSignature);
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  return { action, submissionId, reviewVersion };
+}

@@ -1,0 +1,62 @@
+export const submissionStatuses = [
+  'DRAFT',
+  'IN_REVIEW',
+  'APPROVED',
+  'REJECTED',
+  'PUBLISHING',
+  'PUBLISHED',
+  'PUBLISH_FAILED',
+  'CANCELLED',
+  'EXPIRED'
+] as const;
+
+export type SubmissionStatus = (typeof submissionStatuses)[number];
+export type DraftStage = 'TITLE' | 'CONTENT' | 'COMPLETE';
+export type JobType = 'SEND_MODERATION_CARD' | 'PUBLISH_SUBMISSION' | 'NOTIFY_REJECTION';
+
+export interface Submission {
+  id: string;
+  reference: string;
+  guildId: string;
+  authorId: string;
+  authorTag: string;
+  title: string | null;
+  status: SubmissionStatus;
+  draftStage: DraftStage;
+  reviewVersion: number;
+  moderationMessageId: string | null;
+  publicMessageId: string | null;
+  reviewedBy: string | null;
+  reviewedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface SubmissionPart {
+  id: string;
+  submissionId: string;
+  discordMessageId: string;
+  content: string;
+  ordinal: number;
+  createdAt: Date;
+}
+
+export interface SubmissionAttachment {
+  id: string;
+  submissionId: string;
+  sourceMessageId: string;
+  originalName: string;
+  safeName: string;
+  declaredMime: string | null;
+  detectedMime: string;
+  sizeBytes: number;
+  sha256: string;
+  storageKey: string;
+  scanStatus: 'CLEAN';
+  createdAt: Date;
+}
+
+export interface SubmissionDetail extends Submission {
+  parts: SubmissionPart[];
+  attachments: SubmissionAttachment[];
+}

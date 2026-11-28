@@ -1,16 +1,36 @@
 {
-  "name": "geschichten",
-  "version": "1.0.0",
-  "description": "NodeJS Discord bot for users to submit stories via DMs",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+  "name": "maerchen-bot",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Durable Discord submission and moderation workflow for AdventsMärchenland.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
   },
-  "author": "Niklas#4871",
-  "license": "ISC",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "dev": "tsx watch src/bot.ts",
+    "dev:worker": "tsx watch src/worker.ts",
+    "start": "node dist/bot.js",
+    "start:worker": "node dist/worker.js",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
   "dependencies": {
-    "discord.js": "^12.5.1",
-    "fs": "0.0.1-security",
-    "nodemon": "^2.0.6"
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "discord.js": "^14.28.1",
+    "file-type": "^22.3.0",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/pg": "^8.15.5",
+    "tsx": "^4.20.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
