@@ -17,9 +17,11 @@ import {
 } from './api/contracts';
 import LogoMark from './components/LogoMark.vue';
 import StatusBadge from './components/StatusBadge.vue';
+import { parsePortalRoute, pathForFilter, pathForSubmission } from './portal-routes';
 
 type Screen = 'landing' | 'hub' | 'editor' | 'detail';
 type UploadState = { id: string; name: string; progress: number; error?: string };
+type HistoryMode = 'push' | 'replace' | 'none';
 
 const api = new PortalApi();
 const user = ref<PortalUser | null>(null);
@@ -63,8 +65,14 @@ const totalCharacters = computed(() => draftParts.value.reduce((total, part) => 
 const timeline = computed(() => selectedDetail.value ? timelineFor(selectedDetail.value) : []);
 const hasCustomFavicon = computed(() => Boolean(faviconUrl.value) && !faviconLoadFailed.value);
 
-onMounted(() => { void bootstrap(); });
-onBeforeUnmount(() => { if (saveTimer) clearTimeout(saveTimer); });
+onMounted(() => {
+  window.addEventListener('popstate', handleHistoryNavigation);
+  void bootstrap();
+});
+onBeforeUnmount(() => {
+  if (saveTimer) clearTimeout(saveTimer);
+  window.removeEventListener('popstate', handleHistoryNavigation);
+});
 
 watch([draftTitle, draftParts], () => {
   if (hydratingDraft || !editable.value || !selectedDetail.value) return;
@@ -81,7 +89,7 @@ async function bootstrap(): Promise<void> {
     api.setCSRFToken(session.csrfToken);
     user.value = session.user;
     await refreshSubmissions();
-    screen.value = 'hub';
+    await syncScreenToLocation('replace');
   } catch {
     screen.value = 'landing';
   } finally {
@@ -118,7 +126,7 @@ async function refreshSubmissions(): Promise<void> {
 }
 
 function login(): void {
-  window.location.assign(`/auth/discord/start?returnTo=${encodeURIComponent('/')}`);
+  window.location.assign(`/auth/discord/start?returnTo=${encodeURIComponent(window.location.pathname)}`);
 }
 
 async function logout(): Promise<void> {
@@ -133,15 +141,48 @@ async function logout(): Promise<void> {
     selectedDetail.value = null;
     serverPreview.value = null;
     screen.value = 'landing';
+    setLocation('/', 'replace');
     busy.value = false;
   }
 }
 
 function setFilter(filter: SubmissionFilter): void {
+  showHub(filter, 'push');
+}
+
+function showHub(filter: SubmissionFilter, historyMode: HistoryMode): void {
   activeFilter.value = filter;
   screen.value = 'hub';
   selectedDetail.value = null;
   serverPreview.value = null;
+  setLocation(pathForFilter(filter), historyMode);
+}
+
+function setLocation(path: string, historyMode: HistoryMode): void {
+  if (historyMode === 'none' || window.location.pathname === path) return;
+  window.history[historyMode === 'push' ? 'pushState' : 'replaceState']({}, '', path);
+}
+
+function filterForSubmission(submission: Submission): SubmissionFilter {
+  if (submission.status === 'DRAFT') return submission.draftStage === 'COMPLETE' ? 'ready' : 'draft';
+  if (['IN_REVIEW', 'PUBLISHING', 'PUBLISH_FAILED'].includes(submission.status)) return 'review';
+  if (submission.status === 'APPROVED') return 'approved';
+  if (submission.status === 'PUBLISHED') return 'published';
+  if (submission.status === 'REJECTED') return 'rejected';
+  return 'archived';
+}
+
+async function syncScreenToLocation(historyMode: HistoryMode): Promise<void> {
+  const route = parsePortalRoute(window.location.pathname);
+  if (route.kind === 'hub') {
+    showHub(route.filter, historyMode === 'replace' ? 'replace' : 'none');
+    return;
+  }
+  await openSubmission(route.id, historyMode === 'replace' ? 'replace' : 'none');
+}
+
+function handleHistoryNavigation(): void {
+  if (user.value) void syncScreenToLocation('none');
 }
 
 function filterCount(filter: SubmissionFilter): number {
@@ -163,15 +204,19 @@ async function createDraft(): Promise<void> {
   }
 }
 
-async function openSubmission(id: string): Promise<void> {
+async function openSubmission(id: string, historyMode: HistoryMode = 'push'): Promise<void> {
   busy.value = true;
   feedback.value = '';
   try {
     const detail = await api.getSubmission(id);
     applyDetail(detail);
+    activeFilter.value = filterForSubmission(detail);
     screen.value = detail.status === 'DRAFT' ? 'editor' : 'detail';
+    const path = pathForSubmission(detail.id, detail.status);
+    setLocation(path, historyMode === 'none' && window.location.pathname !== path ? 'replace' : historyMode);
   } catch (error) {
     showError(error, 'Diese Einsendung konnte nicht geladen werden.');
+    if (historyMode !== 'push') showHub('all', 'replace');
   } finally {
     busy.value = false;
   }
@@ -301,14 +346,16 @@ async function submitDraft(): Promise<void> {
     closeConfirmDialog();
     const refreshed = await api.getSubmission(result.submission.id);
     applyDetail(refreshed);
+    activeFilter.value = filterForSubmission(refreshed);
     screen.value = 'detail';
+    setLocation(pathForSubmission(refreshed.id, refreshed.status), 'replace');
     feedback.value = result.alreadySubmitted
       ? 'Diese Einsendung war bereits unterwegs. Hier ist der aktuelle Status.'
       : 'Deine Einsendung ist jetzt beim Team. Die weitere Moderation passiert wie gewohnt in Discord.';
   } catch (error) {
     closeConfirmDialog();
     if (error instanceof ApiError && error.status === 409) {
-      await openSubmission(detail.id);
+      await openSubmission(detail.id, 'replace');
       feedback.value = 'Diese Einsendung wurde bereits verarbeitet. Hier ist der aktuelle Status.';
     } else {
       showError(error, 'Die Einsendung konnte gerade nicht übertragen werden.');
@@ -327,7 +374,7 @@ async function archiveDraft(): Promise<void> {
     await refreshSubmissions();
     selectedDetail.value = null;
     serverPreview.value = null;
-    screen.value = 'hub';
+    showHub('archived', 'replace');
   } catch (error) {
     showError(error, 'Der Entwurf konnte nicht archiviert werden.');
   } finally {
@@ -337,9 +384,7 @@ async function archiveDraft(): Promise<void> {
 
 function backToHub(): void {
   if (saveState.value === 'saving') void saveDraft();
-  selectedDetail.value = null;
-  serverPreview.value = null;
-  screen.value = 'hub';
+  showHub(activeFilter.value, 'push');
   void refreshSubmissions().catch(() => undefined);
 }
 
