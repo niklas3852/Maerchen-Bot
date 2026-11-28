@@ -5,26 +5,35 @@ import { ConflictError, UserFacingError } from '../../domain/errors.js';
 import type { SubmissionRepository } from '../../db/repository.js';
 import type { AttachmentService } from '../../services/attachment-service.js';
 import { draftComponents, startIntakeComponents } from '../../discord/messages.js';
+import { handleDirectCommand } from './history.js';
 
 export interface IntakeDependencies {
   config: Pick<
     AppConfig,
-    'discordGuildId' | 'maxFilesPerSubmission' | 'maxSubmissionCharacters' | 'maxSubmissionsPerDay'
+    | 'discordGuildId'
+    | 'interactionSigningSecret'
+    | 'maxFilesPerSubmission'
+    | 'maxSubmissionCharacters'
+    | 'maxSubmissionsPerDay'
   >;
   repository: SubmissionRepository;
   attachments: AttachmentService;
 }
 
 function isStartCommand(value: string): boolean {
-  return ['!start', 'start', '!einsenden', 'einsenden'].includes(value.toLowerCase());
+  return ['!start', '/start', 'start', '!einsenden', '/einsenden', 'einsenden'].includes(value.toLowerCase());
 }
 
 function isCancelCommand(value: string): boolean {
-  return ['!abbrechen', 'abbrechen', '!cancel', 'cancel'].includes(value.toLowerCase());
+  return ['!abbrechen', '/abbrechen', 'abbrechen', '!cancel', '/cancel', 'cancel'].includes(value.toLowerCase());
 }
 
 export async function handleDirectMessage(message: Message, dependencies: IntakeDependencies): Promise<void> {
   if (message.author.bot || message.guildId) {
+    return;
+  }
+
+  if (await handleDirectCommand(message, dependencies)) {
     return;
   }
 

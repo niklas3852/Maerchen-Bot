@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { createReviewButtonId, parseReviewButtonId } from '../src/utils/interaction-id.js';
+import {
+  createHistoryButtonId,
+  createReviewButtonId,
+  parseHistoryButtonId,
+  parseReviewButtonId
+} from '../src/utils/interaction-id.js';
 
 describe('review button signatures', () => {
   const secret = 'a-long-random-test-secret';
@@ -33,5 +38,21 @@ describe('review button signatures', () => {
     );
 
     expect(parseReviewButtonId(customId.replace('approve', 'reject'), secret)).toBeNull();
+  });
+
+  it('binds a history page to the intended Discord account', () => {
+    const customId = createHistoryButtonId(
+      {
+        authorId: '123456789',
+        page: 3
+      },
+      secret
+    );
+
+    expect(parseHistoryButtonId(customId, secret)).toEqual({
+      authorId: '123456789',
+      page: 3
+    });
+    expect(parseHistoryButtonId(customId.replace('123456789', '987654321'), secret)).toBeNull();
   });
 });

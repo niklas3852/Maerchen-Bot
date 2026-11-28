@@ -77,6 +77,11 @@ export interface ClaimedJob {
   payload: Record<string, unknown>;
 }
 
+export interface SubmissionHistoryPage {
+  items: Submission[];
+  total: number;
+}
+
 export type DecisionResult =
   | { kind: 'applied'; submission: Submission }
   | { kind: 'stale' };
@@ -194,6 +199,26 @@ export class SubmissionRepository {
       [authorId]
     );
     return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
+  }
+
+  async listForAuthor(authorId: string, page: number, pageSize: number): Promise<SubmissionHistoryPage> {
+    const safePage = Math.max(1, Math.floor(page));
+    const offset = (safePage - 1) * pageSize;
+    const [total, items] = await Promise.all([
+      this.database.pool.query<{ count: string }>(
+        'SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1',
+        [authorId]
+      ),
+      this.database.pool.query<SubmissionRow>(
+        'SELECT ' + submissionColumns + ' FROM submissions WHERE author_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3',
+        [authorId, pageSize, offset]
+      )
+    ]);
+
+    return {
+      total: Number(total.rows[0]?.count ?? 0),
+      items: items.rows.map(submissionFromRow)
+    };
   }
 
   async setTitle(submissionId: string, authorId: string, title: string): Promise<Submission> {

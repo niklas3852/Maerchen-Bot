@@ -8,6 +8,11 @@ export interface ReviewButtonPayload {
   reviewVersion: number;
 }
 
+export interface HistoryButtonPayload {
+  authorId: string;
+  page: number;
+}
+
 function signature(body: string, secret: string): string {
   return createHmac('sha256', secret).update(body).digest('base64url').slice(0, 16);
 }
@@ -46,4 +51,33 @@ export function parseReviewButtonId(customId: string, secret: string): ReviewBut
   }
 
   return { action, submissionId, reviewVersion };
+}
+
+export function createHistoryButtonId(payload: HistoryButtonPayload, secret: string): string {
+  const body = ['history', payload.authorId, payload.page].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseHistoryButtonId(customId: string, secret: string): HistoryButtonPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 4 || parts[0] !== 'history') {
+    return null;
+  }
+
+  const authorId = parts[1];
+  const page = Number(parts[2]);
+  const suppliedSignature = parts[3];
+  if (!authorId || !/^\d+$/.test(authorId) || !Number.isSafeInteger(page) || page < 1 || !suppliedSignature) {
+    return null;
+  }
+
+  const body = ['history', authorId, page].join(':');
+  const expectedSignature = signature(body, secret);
+  const expected = Buffer.from(expectedSignature);
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  return { authorId, page };
 }

@@ -34,6 +34,19 @@ Der Bot ist ein modularer Monolith: ein Codebestand, zwei getrennte Prozesse (Ga
 6. Eine Annahme erzeugt einen persistierten Veröffentlichungsauftrag.
 7. Der Worker postet den Beitrag, speichert die öffentliche Nachrichten-ID und benachrichtigt anschließend die Person.
 
+## Private Befehle
+
+Der Bot erkennt im privaten Chat sowohl die klassischen Ausrufezeichen-Befehle als auch die entsprechenden Slash-Schreibweisen als Textbefehle:
+
+| Befehl | Wirkung |
+| --- | --- |
+| !start oder /start | Neue Einsendung beginnen |
+| !hilfe oder /help | Alle verfügbaren privaten Befehle anzeigen |
+| !einsendungen oder /einsendungen | Eigene Einsendungen samt Status anzeigen |
+| !abbrechen | Aktuellen, noch nicht eingereichten Entwurf löschen |
+
+Die Einsendungsübersicht ist paginiert und technisch an die Discord-ID der anfragenden Person gebunden. Sie zeigt ausschließlich eigene Entwürfe, Einsendungen in Prüfung, Annahmen, Ablehnungen und Veröffentlichungen.
+
 ## Lokaler Docker-Betrieb
 
 1. Kopiere .env.example in eine lokale, nicht versionierte Konfigurationsdatei und erstelle die Dateien unter secrets/.

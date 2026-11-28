@@ -5,6 +5,7 @@ import { createLogger } from './config/logger.js';
 import { Database } from './db/database.js';
 import { SubmissionRepository } from './db/repository.js';
 import { handleIntakeButton, handleDirectMessage, isExpectedUserError } from './modules/intake/dm-handler.js';
+import { handleHistoryButton } from './modules/intake/history.js';
 import { handleModerationButton } from './modules/moderation/interaction-handler.js';
 import { AttachmentService } from './services/attachment-service.js';
 import { ClamAvScanner } from './services/clamav.js';
@@ -52,6 +53,14 @@ async function main(): Promise<void> {
     }
 
     try {
+      const handledByHistory = await handleHistoryButton(interaction, {
+        config,
+        repository
+      });
+      if (handledByHistory) {
+        return;
+      }
+
       const handledByIntake = await handleIntakeButton(interaction, {
         config,
         repository,
