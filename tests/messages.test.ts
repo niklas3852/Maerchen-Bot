@@ -47,6 +47,7 @@ describe('Discord message presentation', () => {
     expect(previewButtons.find((button) => button.label === 'Jetzt einsenden')?.style).toBe(ButtonStyle.Success);
     expect(previewButtons.find((button) => button.label === 'Entwurf verwerfen')?.style).toBe(ButtonStyle.Danger);
     expect([...dashboardButtons, ...previewButtons].every((button) => (button.custom_id?.length ?? 0) <= 100)).toBe(true);
+    expect(previewButtons.find((button) => button.label === 'Zurück zum Bearbeiten')?.emoji).toBeUndefined();
   });
 
   it('keeps long text readable and within Discord embed field limits', () => {

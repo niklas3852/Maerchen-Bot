@@ -34,6 +34,8 @@ Die Befehle mit / werden einmalig beim Einrichten bei Discord registriert. Danac
 
 Der Bot speichert Einsendungen und Moderationsentscheidungen dauerhaft in PostgreSQL. Dateien liegen getrennt in einem privaten S3-kompatiblen Speicher und werden vor der Moderation auf erlaubte Typen, Größe und Schadsoftware geprüft.
 
+Beim Start prüft Bot und Worker auch, ob der Dateispeicher wirklich schreiben und wieder löschen kann. Ein reiner Verbindungscheck reicht dafür nicht aus.
+
 Die Veröffentlichung läuft als eigener Hintergrundauftrag. Sollte Discord, der Bot oder der Server gerade nicht erreichbar sein, wird der Auftrag sicher erneut versucht. Dadurch gehen weder Einsendungen verloren noch wird ein Beitrag bei einem Neustart einfach doppelt veröffentlicht.
 
 Moderationsbuttons funktionieren nur im festgelegten Moderationschannel und nur für die hinterlegten Rollen. Jede Entscheidung wird mit Zeitpunkt und Discord-Account festgehalten.
@@ -67,6 +69,8 @@ docker compose run --rm bot node dist/discord/register-commands.js
 ~~~
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Administrator-Rechte sind nicht nötig.
+
+Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRYPTION=none`, weil dort ohne eingerichteten KMS keine vom Client angeforderte Serververschlüsselung möglich ist. Bei einem S3-Anbieter oder MinIO mit konfiguriertem KMS kann die Variable auf `AES256` gesetzt werden. Die Verschlüsselung des Speichervolumes und der Zugriff auf den Bucket gehören unabhängig davon zum Serverbetrieb.
 
 ## Vor dem Livegang
 

@@ -33,6 +33,7 @@ async function main(): Promise<void> {
   });
 
   await database.ping();
+  await storage.verifyWritable();
   const healthServer = await startHealthServer(config.healthPort, database, logger, () => client.isReady());
   client.once('ready', () => {
     logger.info({ userId: client.user?.id }, 'discord bot connected');

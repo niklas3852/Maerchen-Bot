@@ -11,9 +11,11 @@ async function main(): Promise<void> {
   const logger = createLogger(config);
   const database = new Database(config);
   const repository = new SubmissionRepository(database);
-  const worker = new PublicationWorker(config, repository, new ObjectStorage(config), logger);
+  const storage = new ObjectStorage(config);
+  const worker = new PublicationWorker(config, repository, storage, logger);
 
   await database.ping();
+  await storage.verifyWritable();
   const healthServer = await startHealthServer(config.healthPort, database, logger, () => worker.isReady());
   const shutdown = async (signal: string): Promise<void> => {
     logger.info({ signal }, 'worker shutdown started');

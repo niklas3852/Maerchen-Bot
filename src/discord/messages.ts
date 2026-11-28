@@ -304,8 +304,7 @@ export function draftPreview(submission: SubmissionDetail, signingSecret: string
         new ButtonBuilder()
           .setCustomId(draftButton('back', submission, signingSecret))
           .setStyle(ButtonStyle.Secondary)
-          .setEmoji('←')
-          .setLabel('Weiter bearbeiten'),
+          .setLabel('Zurück zum Bearbeiten'),
         new ButtonBuilder()
           .setCustomId(draftButton('submit', submission, signingSecret))
           .setStyle(ButtonStyle.Success)

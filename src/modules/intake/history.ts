@@ -82,13 +82,11 @@ function historyComponents(
     new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: previousPage }, secret))
-        .setEmoji('←')
         .setLabel('Zurück')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(currentPage <= 1),
       new ButtonBuilder()
         .setCustomId(createHistoryButtonId({ authorId, page: nextPage }, secret))
-        .setEmoji('→')
         .setLabel('Weiter')
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(currentPage >= totalPages)
