@@ -20,6 +20,7 @@ var (
 )
 
 type Store interface {
+	Health(context.Context) error
 	CreateOAuthAttempt(context.Context, string, string, string, time.Time) error
 	ConsumeOAuthAttempt(context.Context, string) (OAuthAttempt, error)
 	CreateSession(context.Context, string, User, string, time.Time) error
@@ -53,6 +54,10 @@ func NewPostgresStore(ctx context.Context, databaseURL string) (*PostgresStore, 
 
 func (store *PostgresStore) Close() {
 	store.pool.Close()
+}
+
+func (store *PostgresStore) Health(ctx context.Context) error {
+	return store.pool.Ping(ctx)
 }
 
 func (store *PostgresStore) CreateOAuthAttempt(ctx context.Context, stateHash, verifier, returnPath string, expiresAt time.Time) error {

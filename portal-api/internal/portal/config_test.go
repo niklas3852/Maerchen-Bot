@@ -41,18 +41,37 @@ func TestLoadConfigRequiresHTTPSForProductionCallbacks(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRequiresSeparateSessionSigningSecret(t *testing.T) {
+	_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_SESSION_SIGNING_SECRET": ""}))
+	if err == nil {
+		t.Fatal("expected missing session signing secret to be rejected")
+	}
+	_, err = LoadConfig(testEnvironment(map[string]string{"PORTAL_SESSION_SIGNING_SECRET": "too-short"}))
+	if err == nil {
+		t.Fatal("expected short session signing secret to be rejected")
+	}
+}
+
+func TestLoadConfigRejectsInvalidPortalRateLimits(t *testing.T) {
+	_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_UPLOADS_PER_MINUTE": "0"}))
+	if err == nil {
+		t.Fatal("expected invalid portal rate limit to be rejected")
+	}
+}
+
 func testEnvironment(overrides map[string]string) map[string]string {
 	values := map[string]string{
-		"NODE_ENV":                    "test",
-		"DATABASE_URL":                "postgres://portal:password@localhost:5432/portal",
-		"DISCORD_APPLICATION_ID":      "123456789",
-		"DISCORD_OAUTH_CLIENT_SECRET": "discord-oauth-secret",
-		"PORTAL_DISCORD_REDIRECT_URI": "http://127.0.0.1:8080/auth/discord/callback",
-		"DISCORD_GUILD_ID":            "123456789",
-		"PUBLIC_CHANNEL_ID":           "987654321",
-		"S3_ACCESS_KEY_ID":            "test-access-key",
-		"S3_SECRET_ACCESS_KEY":        "test-secret-key",
-		"S3_BUCKET":                   "maerchen-submissions",
+		"NODE_ENV":                      "test",
+		"DATABASE_URL":                  "postgres://portal:password@localhost:5432/portal",
+		"DISCORD_APPLICATION_ID":        "123456789",
+		"DISCORD_OAUTH_CLIENT_SECRET":   "discord-oauth-secret",
+		"PORTAL_DISCORD_REDIRECT_URI":   "http://127.0.0.1:8080/auth/discord/callback",
+		"PORTAL_SESSION_SIGNING_SECRET": "test-session-signing-secret-with-enough-entropy",
+		"DISCORD_GUILD_ID":              "123456789",
+		"PUBLIC_CHANNEL_ID":             "987654321",
+		"S3_ACCESS_KEY_ID":              "test-access-key",
+		"S3_SECRET_ACCESS_KEY":          "test-secret-key",
+		"S3_BUCKET":                     "maerchen-submissions",
 	}
 	for key, value := range overrides {
 		values[key] = value

@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,13 +26,19 @@ type fakeStore struct {
 	statuses         []SubmissionStatus
 	detail           SubmissionDetail
 	asset            UploadedAsset
+	healthErr        error
+	consumeErr       error
 }
 
+func (store *fakeStore) Health(context.Context) error { return store.healthErr }
 func (store *fakeStore) CreateOAuthAttempt(_ context.Context, stateHash, verifier, returnPath string, _ time.Time) error {
 	store.attemptStateHash, store.attemptVerifier, store.attemptReturn = stateHash, verifier, returnPath
 	return nil
 }
 func (store *fakeStore) ConsumeOAuthAttempt(context.Context, string) (OAuthAttempt, error) {
+	if store.consumeErr != nil {
+		return OAuthAttempt{}, store.consumeErr
+	}
 	return OAuthAttempt{}, ErrNotFound
 }
 func (store *fakeStore) CreateSession(context.Context, string, User, string, time.Time) error {
@@ -78,18 +88,24 @@ func (store *fakeBlobStore) Put(_ context.Context, _ string, body io.Reader, _ s
 }
 func (store *fakeBlobStore) Delete(context.Context, string) error { return nil }
 
-type fakeScanner struct{ calls int }
+type fakeScanner struct {
+	calls int
+	err   error
+}
 
 func (scanner *fakeScanner) Scan(_ context.Context, body io.Reader) error {
 	scanner.calls++
 	_, err := io.Copy(io.Discard, body)
-	return err
+	if err != nil {
+		return err
+	}
+	return scanner.err
 }
 
-func testServer(store *fakeStore, blobs *fakeBlobStore, scanner *fakeScanner) *Server {
+func testServer(store Store, blobs *fakeBlobStore, scanner *fakeScanner) *Server {
 	return NewServer(Config{
 		DiscordClientID: "123456789", DiscordClientSecret: "oauth-secret", DiscordRedirectURI: "http://127.0.0.1:8080/auth/discord/callback",
-		DiscordGuildID: "guild", PublicChannelID: "public", SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
+		SessionSigningSecret: "session-signing-secret", DiscordGuildID: "guild", PublicChannelID: "public", SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
 		MaxFileBytes: 1024 * 1024, MaxFilesPerSubmission: 10, MaxSubmissionCharacters: 12_000,
 	}, store, blobs, scanner, nil, nil)
 }
@@ -103,9 +119,9 @@ func seededStore() *fakeStore {
 	}
 }
 
-func authenticatedRequest(method, path string) *http.Request {
+func authenticatedRequest(server *Server, method, path string) *http.Request {
 	request := httptest.NewRequest(method, path, nil)
-	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "valid-session"})
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
 	return request
 }
 
@@ -134,19 +150,19 @@ func TestAPIBindsSessionAndCSRFToEveryWrite(t *testing.T) {
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 
 	me := httptest.NewRecorder()
-	server.ServeHTTP(me, authenticatedRequest(http.MethodGet, "/api/me"))
+	server.ServeHTTP(me, authenticatedRequest(server, http.MethodGet, "/api/me"))
 	if me.Code != http.StatusOK || !bytes.Contains(me.Body.Bytes(), []byte("Winterfeder")) || !bytes.Contains(me.Body.Bytes(), []byte("csrf-value")) {
 		t.Fatalf("unexpected /api/me response: %d %s", me.Code, me.Body.String())
 	}
 
 	write := httptest.NewRecorder()
-	server.ServeHTTP(write, authenticatedRequest(http.MethodPost, "/api/submissions"))
+	server.ServeHTTP(write, authenticatedRequest(server, http.MethodPost, "/api/submissions"))
 	if write.Code != http.StatusForbidden {
 		t.Fatalf("expected CSRF rejection, got %d", write.Code)
 	}
 
 	list := httptest.NewRecorder()
-	request := authenticatedRequest(http.MethodGet, "/api/submissions?status=DRAFT")
+	request := authenticatedRequest(server, http.MethodGet, "/api/submissions?status=DRAFT")
 	server.ServeHTTP(list, request)
 	if list.Code != http.StatusOK || len(store.statuses) != 1 || store.statuses[0] != StatusDraft {
 		t.Fatalf("unexpected list response: %d %#v", list.Code, store.statuses)
@@ -171,7 +187,7 @@ func TestUploadRequiresSessionCSRFAndScansBeforePersisting(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/submissions/submission-1/uploads", body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.Header.Set("X-CSRF-Token", "csrf-value")
-	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "valid-session"})
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
 	response := httptest.NewRecorder()
 
 	server.ServeHTTP(response, request)
@@ -205,7 +221,7 @@ func TestUploadRejectsLockedDraftBeforeScanning(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/submissions/submission-1/uploads", body)
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.Header.Set("X-CSRF-Token", "csrf-value")
-	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "valid-session"})
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
 	response := httptest.NewRecorder()
 
 	server.ServeHTTP(response, request)
@@ -218,7 +234,7 @@ func TestUploadRejectsLockedDraftBeforeScanning(t *testing.T) {
 func TestSubmitRequiresAnIdempotencyKey(t *testing.T) {
 	store := seededStore()
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
-	request := authenticatedRequest(http.MethodPost, "/api/submissions/submission-1/submit")
+	request := authenticatedRequest(server, http.MethodPost, "/api/submissions/submission-1/submit")
 	request.Header.Set("X-CSRF-Token", "csrf-value")
 	response := httptest.NewRecorder()
 
@@ -234,12 +250,38 @@ func TestUnknownSessionNeverLeaksResourceState(t *testing.T) {
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 	response := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/api/submissions/submission-1", nil)
-	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "wrong-session"})
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("wrong-session", server.config.SessionSigningSecret)})
 
 	server.ServeHTTP(response, request)
 
 	if response.Code != http.StatusUnauthorized {
 		t.Fatalf("expected unauthorized response, got %d", response.Code)
+	}
+}
+
+func TestUnsignedSessionCookieNeverReachesTheSessionStore(t *testing.T) {
+	store := seededStore()
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	request := httptest.NewRequest(http.MethodGet, "/api/submissions/submission-1", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "valid-session"})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf("unsigned session response = %d, want 401", response.Code)
+	}
+}
+
+func TestProductionSessionCookieIsHttpOnlySecureAndSigned(t *testing.T) {
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	server.config.CookieSecure = true
+	cookie := server.sessionCookie("opaque-session", time.Now().Add(time.Hour))
+	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unexpected cookie flags: %#v", cookie)
+	}
+	if token, valid := VerifySignedSessionValue(cookie.Value, server.config.SessionSigningSecret); !valid || token != "opaque-session" {
+		t.Fatalf("cookie does not contain a valid signed session: token=%q valid=%t", token, valid)
 	}
 }
 
@@ -251,11 +293,252 @@ func TestPublishedDetailProvidesThePublicDiscordURL(t *testing.T) {
 	store.detail.PublicMessageID = &messageID
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 	response := httptest.NewRecorder()
-	request := authenticatedRequest(http.MethodGet, "/api/submissions/submission-1")
+	request := authenticatedRequest(server, http.MethodGet, "/api/submissions/submission-1")
 
 	server.ServeHTTP(response, request)
 
 	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte("https://discord.com/channels/guild/public/public-message")) {
 		t.Fatalf("published detail did not expose the expected public URL: %d %s", response.Code, response.Body.String())
+	}
+}
+
+type foreignSubmissionStore struct{ *fakeStore }
+
+func (store *foreignSubmissionStore) GetOwnedDetail(context.Context, string, string) (SubmissionDetail, error) {
+	return SubmissionDetail{}, ErrNotFound
+}
+func (store *foreignSubmissionStore) UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error) {
+	return SubmissionDetail{}, ErrNotFound
+}
+func (store *foreignSubmissionStore) RemoveAttachment(context.Context, string, string, string) (string, error) {
+	return "", ErrNotFound
+}
+func (store *foreignSubmissionStore) CancelDraft(context.Context, string, string) error {
+	return ErrNotFound
+}
+func (store *foreignSubmissionStore) SubmitDraft(context.Context, string, string) (Submission, bool, error) {
+	return Submission{}, false, ErrNotFound
+}
+
+func TestForeignSubmissionIsHiddenAcrossEverySubmissionRoute(t *testing.T) {
+	server := testServer(&foreignSubmissionStore{seededStore()}, &fakeBlobStore{}, &fakeScanner{})
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   io.Reader
+	}{
+		{name: "detail", method: http.MethodGet, path: "/api/submissions/foreign"},
+		{name: "update", method: http.MethodPut, path: "/api/submissions/foreign", body: strings.NewReader(`{"title":"Titel","parts":[]}`)},
+		{name: "cancel", method: http.MethodDelete, path: "/api/submissions/foreign"},
+		{name: "preview", method: http.MethodGet, path: "/api/submissions/foreign/preview"},
+		{name: "submit", method: http.MethodPost, path: "/api/submissions/foreign/submit"},
+		{name: "upload", method: http.MethodPost, path: "/api/submissions/foreign/uploads"},
+		{name: "remove upload", method: http.MethodDelete, path: "/api/submissions/foreign/uploads/attachment"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(test.method, test.path, test.body)
+			request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
+			if test.method != http.MethodGet {
+				request.Header.Set("X-CSRF-Token", "csrf-value")
+			}
+			if test.name == "submit" {
+				request.Header.Set("Idempotency-Key", "idempotency-key-1234")
+			}
+			response := httptest.NewRecorder()
+			server.ServeHTTP(response, request)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("foreign submission response = %d, want 404", response.Code)
+			}
+		})
+	}
+}
+
+func TestLoginAndAuthenticatedMutationsAreRateLimited(t *testing.T) {
+	loginServer := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	loginServer.config.LoginAttemptsPerMinute = 1
+	for attempt := 0; attempt < 2; attempt++ {
+		response := httptest.NewRecorder()
+		loginServer.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/discord/start", nil))
+		if attempt == 0 && response.Code != http.StatusFound {
+			t.Fatalf("first login start = %d, want redirect", response.Code)
+		}
+		if attempt == 1 && (response.Code != http.StatusTooManyRequests || response.Header().Get("Retry-After") == "") {
+			t.Fatalf("second login start = %d with retry %q", response.Code, response.Header().Get("Retry-After"))
+		}
+	}
+
+	cases := []struct {
+		name   string
+		path   string
+		limit  func(*Config)
+		header func(*http.Request)
+	}{
+		{name: "draft", path: "/api/submissions", limit: func(config *Config) { config.DraftsPerMinute = 1 }},
+		{name: "upload", path: "/api/submissions/submission-1/uploads", limit: func(config *Config) { config.UploadsPerMinute = 1 }},
+		{name: "submit", path: "/api/submissions/submission-1/submit", limit: func(config *Config) { config.SubmitsPerMinute = 1 }, header: func(request *http.Request) { request.Header.Set("Idempotency-Key", "idempotency-key-1234") }},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+			test.limit(&server.config)
+			for attempt := 0; attempt < 2; attempt++ {
+				request := authenticatedRequest(server, http.MethodPost, test.path)
+				request.Header.Set("X-CSRF-Token", "csrf-value")
+				if test.header != nil {
+					test.header(request)
+				}
+				response := httptest.NewRecorder()
+				server.ServeHTTP(response, request)
+				if attempt == 0 && response.Code == http.StatusTooManyRequests {
+					t.Fatal("first mutation was rate-limited")
+				}
+				if attempt == 1 && response.Code != http.StatusTooManyRequests {
+					t.Fatalf("second mutation response = %d, want 429", response.Code)
+				}
+			}
+		})
+	}
+}
+
+func TestOAuthCancellationExpiredAndRepeatedCallbacksAreRejected(t *testing.T) {
+	for _, consumeErr := range []error{ErrExpired, ErrNotFound} {
+		store := seededStore()
+		store.consumeErr = consumeErr
+		server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil))
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("callback with %v = %d, want 400", consumeErr, response.Code)
+		}
+	}
+	cancelled := httptest.NewRecorder()
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	server.ServeHTTP(cancelled, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?error=access_denied", nil))
+	if cancelled.Code != http.StatusBadRequest {
+		t.Fatalf("cancelled callback = %d, want 400", cancelled.Code)
+	}
+}
+
+func TestUploadRejectsFalseExtensionsOversizedFilesAndScannerRejections(t *testing.T) {
+	makeRequest := func(server *Server, name string, body []byte) *http.Request {
+		payload := &bytes.Buffer{}
+		writer := multipart.NewWriter(payload)
+		file, err := writer.CreateFormFile("file", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(body); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/api/submissions/submission-1/uploads", payload)
+		request.Header.Set("Content-Type", writer.FormDataContentType())
+		request.Header.Set("X-CSRF-Token", "csrf-value")
+		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
+		return request
+	}
+	validPNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+
+	t.Run("false extension", func(t *testing.T) {
+		blobs, scanner := &fakeBlobStore{}, &fakeScanner{}
+		server := testServer(seededStore(), blobs, scanner)
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, makeRequest(server, "sieht-aus-wie-ein-bild.png", []byte("not an image")))
+		if response.Code != http.StatusUnsupportedMediaType || scanner.calls != 0 || len(blobs.body) != 0 {
+			t.Fatalf("invalid file reached the upload pipeline: status=%d scans=%d stored=%d", response.Code, scanner.calls, len(blobs.body))
+		}
+	})
+
+	t.Run("oversized file", func(t *testing.T) {
+		blobs, scanner := &fakeBlobStore{}, &fakeScanner{}
+		server := testServer(seededStore(), blobs, scanner)
+		server.config.MaxFileBytes = 8
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, makeRequest(server, "gross.png", validPNG))
+		if response.Code != http.StatusRequestEntityTooLarge || scanner.calls != 0 || len(blobs.body) != 0 {
+			t.Fatalf("oversized file reached the upload pipeline: status=%d scans=%d stored=%d", response.Code, scanner.calls, len(blobs.body))
+		}
+	})
+
+	t.Run("scanner rejection", func(t *testing.T) {
+		blobs, scanner := &fakeBlobStore{}, &fakeScanner{err: errors.New("EICAR test signature")}
+		server := testServer(seededStore(), blobs, scanner)
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, makeRequest(server, "eicar.png", append(validPNG, []byte("EICAR-STANDARD-ANTIVIRUS-TEST-FILE")...)))
+		if response.Code != http.StatusUnprocessableEntity || scanner.calls != 1 || len(blobs.body) != 0 {
+			t.Fatalf("scanner rejection was not enforced: status=%d scans=%d stored=%d", response.Code, scanner.calls, len(blobs.body))
+		}
+	})
+}
+
+func TestStaticPortalServesVueRoutesButNotMissingAssets(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.WriteFile(directory+"/index.html", []byte("<main>Portal</main>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	server.config.StaticDir = directory
+
+	spaRoute := httptest.NewRecorder()
+	server.ServeHTTP(spaRoute, httptest.NewRequest(http.MethodGet, "/einsendungen", nil))
+	if spaRoute.Code != http.StatusOK || !bytes.Contains(spaRoute.Body.Bytes(), []byte("Portal")) {
+		t.Fatalf("Vue route did not fall back to index: %d %s", spaRoute.Code, spaRoute.Body.String())
+	}
+	missingAsset := httptest.NewRecorder()
+	server.ServeHTTP(missingAsset, httptest.NewRequest(http.MethodGet, "/assets/missing.js", nil))
+	if missingAsset.Code != http.StatusNotFound {
+		t.Fatalf("missing asset response = %d, want 404", missingAsset.Code)
+	}
+}
+
+func TestHealthRequiresDatabaseReadinessAndProvidesSecurityHeaders(t *testing.T) {
+	store := seededStore()
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	server.config.CookieSecure = true
+	ready := httptest.NewRecorder()
+	server.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if ready.Code != http.StatusOK || ready.Header().Get("X-Request-ID") == "" || ready.Header().Get("Strict-Transport-Security") == "" {
+		t.Fatalf("unexpected ready response: %d %#v", ready.Code, ready.Header())
+	}
+	if ready.Header().Get("Content-Security-Policy") == "" || ready.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("security headers were not configured: %#v", ready.Header())
+	}
+
+	store.healthErr = errors.New("database unavailable")
+	notReady := httptest.NewRecorder()
+	server.ServeHTTP(notReady, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if notReady.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected readiness failure, got %d", notReady.Code)
+	}
+}
+
+func TestPortalRequestLogsUseRequestAndSubmissionReferencesWithoutSensitiveValues(t *testing.T) {
+	store := seededStore()
+	logs := &bytes.Buffer{}
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	server.logger = slog.New(slog.NewTextHandler(logs, nil))
+	sensitiveCode := "oauth-code-that-must-not-be-logged"
+	sensitiveCookie := "cookie-that-must-not-be-logged"
+
+	callback := httptest.NewRecorder()
+	server.ServeHTTP(callback, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?code="+sensitiveCode+"&state=state-value", nil))
+	if callback.Code != http.StatusBadRequest {
+		t.Fatalf("unexpected callback response: %d", callback.Code)
+	}
+	request := authenticatedRequest(server, http.MethodGet, "/api/submissions/submission-1")
+	request.AddCookie(&http.Cookie{Name: "unrelated", Value: sensitiveCookie})
+	detail := httptest.NewRecorder()
+	server.ServeHTTP(detail, request)
+
+	output := logs.String()
+	if !bytes.Contains([]byte(output), []byte("submission_reference=M-2026-TEST")) || !bytes.Contains([]byte(output), []byte("request_id=")) {
+		t.Fatalf("request correlation was not logged: %s", output)
+	}
+	if bytes.Contains([]byte(output), []byte(sensitiveCode)) || bytes.Contains([]byte(output), []byte(sensitiveCookie)) || bytes.Contains([]byte(output), []byte("state-value")) {
+		t.Fatalf("request log leaked sensitive input: %s", output)
 	}
 }

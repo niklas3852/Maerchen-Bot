@@ -11,9 +11,11 @@ import (
 	"io"
 	"log/slog"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +30,7 @@ type Server struct {
 	oauth   DiscordOAuth
 	logger  *slog.Logger
 	now     func() time.Time
+	limiter *rateLimiter
 }
 
 func NewServer(config Config, store Store, blobs BlobStore, scanner Scanner, client *http.Client, logger *slog.Logger) *Server {
@@ -43,15 +46,27 @@ func NewServer(config Config, store Store, blobs BlobStore, scanner Scanner, cli
 			ClientID: config.DiscordClientID, ClientSecret: config.DiscordClientSecret,
 			RedirectURI: config.DiscordRedirectURI, HTTPClient: client,
 		},
-		logger: logger,
-		now:    time.Now,
+		logger:  logger,
+		now:     time.Now,
+		limiter: newRateLimiter(time.Now),
 	}
 }
 
 func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
-	writer.Header().Set("X-Content-Type-Options", "nosniff")
-	writer.Header().Set("Referrer-Policy", "same-origin")
-	writer.Header().Set("X-Frame-Options", "DENY")
+	requestID, err := RandomToken(12)
+	if err != nil {
+		requestID = "unavailable"
+	}
+	request = request.WithContext(context.WithValue(request.Context(), requestCorrelationKey{}, &requestCorrelation{RequestID: requestID}))
+	securityHeaders(writer.Header(), server.config.CookieSecure)
+	writer.Header().Set("X-Request-ID", requestID)
+	started := server.now()
+	recorded := &statusWriter{ResponseWriter: writer, status: http.StatusOK}
+	server.serveHTTP(recorded, request)
+	server.logRequest(request, recorded.status, started)
+}
+
+func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	if strings.HasPrefix(request.URL.Path, "/api/") || strings.HasPrefix(request.URL.Path, "/auth/") {
 		writer.Header().Set("Cache-Control", "no-store")
 	}
@@ -59,6 +74,12 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	case "/healthz":
 		if request.Method != http.MethodGet {
 			methodNotAllowed(writer)
+			return
+		}
+		healthContext, cancel := context.WithTimeout(request.Context(), 3*time.Second)
+		defer cancel()
+		if err := server.store.Health(healthContext); err != nil {
+			writeError(writer, http.StatusServiceUnavailable, "Der Dienst wird noch vorbereitet.")
 			return
 		}
 		writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
@@ -78,6 +99,9 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 func (server *Server) startDiscordLogin(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		methodNotAllowed(writer)
+		return
+	}
+	if !server.allowRequest(writer, request, "login:"+server.clientIdentity(request), rateLimitRule{Limit: server.config.LoginAttemptsPerMinute, Window: time.Minute}) {
 		return
 	}
 	state, err := RandomToken(32)
@@ -127,7 +151,6 @@ func (server *Server) finishDiscordLogin(writer http.ResponseWriter, request *ht
 	}
 	user, err := server.oauth.Authenticate(request.Context(), code, attempt.PKCEVerifier)
 	if err != nil {
-		server.logger.Warn("Discord OAuth login failed", "error", err)
 		writeError(writer, http.StatusBadGateway, "Discord konnte deine Anmeldung gerade nicht bestätigen.")
 		return
 	}
@@ -146,10 +169,7 @@ func (server *Server) finishDiscordLogin(writer http.ResponseWriter, request *ht
 		internalError(writer, err)
 		return
 	}
-	http.SetCookie(writer, &http.Cookie{
-		Name: sessionCookieName, Value: rawSession, Path: "/", Expires: expiresAt, MaxAge: int(server.config.SessionTTL.Seconds()),
-		HttpOnly: true, Secure: server.config.CookieSecure, SameSite: http.SameSiteLaxMode,
-	})
+	http.SetCookie(writer, server.sessionCookie(rawSession, expiresAt))
 	http.Redirect(writer, request, attempt.ReturnPath, http.StatusFound)
 }
 
@@ -200,11 +220,15 @@ func (server *Server) listSubmissions(writer http.ResponseWriter, request *http.
 }
 
 func (server *Server) createDraft(writer http.ResponseWriter, request *http.Request, session Session) {
+	if !server.allowRequest(writer, request, "draft:"+session.User.ID, rateLimitRule{Limit: server.config.DraftsPerMinute, Window: time.Minute}) {
+		return
+	}
 	draft, err := server.store.CreateDraft(request.Context(), session.User, server.config.DiscordGuildID)
 	if err != nil {
 		internalError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, draft)
 	server.decorateSubmission(&draft)
 	writeJSON(writer, http.StatusCreated, draft)
 }
@@ -254,6 +278,7 @@ func (server *Server) getDetail(writer http.ResponseWriter, request *http.Reques
 		storeError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, detail.Submission)
 	server.decorateDetail(&detail)
 	writeJSON(writer, http.StatusOK, detail)
 }
@@ -273,6 +298,7 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 		storeError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, detail.Submission)
 	server.decorateDetail(&detail)
 	writeJSON(writer, http.StatusOK, detail)
 }
@@ -291,10 +317,14 @@ func (server *Server) preview(writer http.ResponseWriter, request *http.Request,
 		storeError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, detail.Submission)
 	writeJSON(writer, http.StatusOK, Preview(detail))
 }
 
 func (server *Server) submitDraft(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	if !server.allowRequest(writer, request, "submit:"+session.User.ID, rateLimitRule{Limit: server.config.SubmitsPerMinute, Window: time.Minute}) {
+		return
+	}
 	if !validIdempotencyKey(request.Header.Get("Idempotency-Key")) {
 		writeError(writer, http.StatusBadRequest, "Für das Einsenden fehlt ein gültiger Wiederholungs-Schlüssel.")
 		return
@@ -304,16 +334,21 @@ func (server *Server) submitDraft(writer http.ResponseWriter, request *http.Requ
 		storeError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, submission)
 	server.decorateSubmission(&submission)
 	writeJSON(writer, http.StatusOK, map[string]any{"submission": submission, "alreadySubmitted": alreadySubmitted})
 }
 
 func (server *Server) upload(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	if !server.allowRequest(writer, request, "upload:"+session.User.ID, rateLimitRule{Limit: server.config.UploadsPerMinute, Window: time.Minute}) {
+		return
+	}
 	detail, err := server.store.GetOwnedDetail(request.Context(), submissionID, session.User.ID)
 	if err != nil {
 		storeError(writer, err)
 		return
 	}
+	server.correlateSubmission(request, detail.Submission)
 	if detail.Status != StatusDraft {
 		storeError(writer, ErrInvalidState)
 		return
@@ -372,7 +407,6 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 	scanContext, cancel := context.WithTimeout(request.Context(), 30*time.Second)
 	defer cancel()
 	if err := server.scanner.Scan(scanContext, temporary); err != nil {
-		server.logger.Warn("portal upload was rejected", "submissionID", submissionID, "error", err)
 		writeError(writer, http.StatusUnprocessableEntity, "Die Datei konnte nicht sicher geprüft werden.")
 		return
 	}
@@ -423,7 +457,7 @@ func (server *Server) deleteUpload(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	if err := server.blobs.Delete(request.Context(), storageKey); err != nil {
-		server.logger.Error("attachment database row removed but object deletion failed", "attachmentID", attachmentID, "error", err)
+		// The database state is already correct. The failed object cleanup can be retried by retention cleanup.
 	}
 	writer.WriteHeader(http.StatusNoContent)
 }
@@ -434,7 +468,12 @@ func (server *Server) authenticatedSession(writer http.ResponseWriter, request *
 		writeError(writer, http.StatusUnauthorized, "Bitte melde dich mit Discord an.")
 		return Session{}, "", false
 	}
-	hash := HashToken(cookie.Value)
+	rawSession, valid := VerifySignedSessionValue(cookie.Value, server.config.SessionSigningSecret)
+	if !valid {
+		writeError(writer, http.StatusUnauthorized, "Bitte melde dich mit Discord an.")
+		return Session{}, "", false
+	}
+	hash := HashToken(rawSession)
 	session, err := server.store.FindSession(request.Context(), hash)
 	if errors.Is(err, ErrNotFound) {
 		writeError(writer, http.StatusUnauthorized, "Bitte melde dich mit Discord an.")
@@ -464,7 +503,18 @@ func (server *Server) static(writer http.ResponseWriter, request *http.Request) 
 		writeError(writer, http.StatusNotFound, "Ressource nicht gefunden.")
 		return
 	}
-	http.ServeFile(writer, request, filepath.Join(server.config.StaticDir, requested))
+	file := filepath.Join(server.config.StaticDir, requested)
+	info, err := os.Stat(file)
+	if err != nil || info.IsDir() {
+		// Vue routes such as /einsendungen are handled client-side. Missing files with an
+		// extension stay a 404 so a bad JavaScript or CSS asset is never served as HTML.
+		if strings.Contains(filepath.Base(requested), ".") {
+			writeError(writer, http.StatusNotFound, "Ressource nicht gefunden.")
+			return
+		}
+		file = filepath.Join(server.config.StaticDir, "index.html")
+	}
+	http.ServeFile(writer, request, file)
 }
 
 func decodeJSON(request *http.Request, destination any) error {
@@ -491,7 +541,9 @@ func writeError(writer http.ResponseWriter, status int, message string) {
 }
 
 func internalError(writer http.ResponseWriter, err error) {
-	slog.Error("portal request failed", "error", err)
+	// Request logs deliberately record only route, status, request ID and submission
+	// reference. Raw errors can contain OAuth responses, signed URLs or other secrets.
+	_ = err
 	writeError(writer, http.StatusInternalServerError, "Das Märchenland ist gerade kurz beschäftigt. Bitte versuche es gleich noch einmal.")
 }
 
@@ -548,6 +600,39 @@ func (server *Server) decorateSubmission(submission *Submission) {
 	}
 	url := fmt.Sprintf("https://discord.com/channels/%s/%s/%s", submission.GuildID, server.config.PublicChannelID, *submission.PublicMessageID)
 	submission.PublicPostURL = &url
+}
+
+func (server *Server) allowRequest(writer http.ResponseWriter, request *http.Request, key string, rule rateLimitRule) bool {
+	if rule.Limit < 1 || server.limiter == nil {
+		return true
+	}
+	allowed, retryAfter := server.limiter.Allow(key, rule)
+	if allowed {
+		return true
+	}
+	seconds := int(retryAfter.Seconds())
+	if retryAfter%time.Second != 0 {
+		seconds++
+	}
+	if seconds < 1 {
+		seconds = 1
+	}
+	writer.Header().Set("Retry-After", strconv.Itoa(seconds))
+	writeError(writer, http.StatusTooManyRequests, "Bitte warte einen Moment, bevor du es erneut versuchst.")
+	return false
+}
+
+func (server *Server) clientIdentity(request *http.Request) string {
+	if server.config.TrustProxy {
+		if forwarded := strings.TrimSpace(strings.Split(request.Header.Get("X-Forwarded-For"), ",")[0]); net.ParseIP(forwarded) != nil {
+			return forwarded
+		}
+	}
+	host, _, err := net.SplitHostPort(request.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return request.RemoteAddr
 }
 
 func parseStatuses(raw []string) ([]SubmissionStatus, error) {

@@ -42,6 +42,44 @@ x-bot-secrets: &bot-secrets
   - s3_access_key_id
   - s3_secret_access_key
 
+x-portal-environment: &portal-environment
+  NODE_ENV: production
+  PORTAL_ADDRESS: :8080
+  PORTAL_STATIC_DIR: /app/web
+  PORTAL_COOKIE_SECURE: "true"
+  PORTAL_TRUST_PROXY: ${PORTAL_TRUST_PROXY:-false}
+  DATABASE_URL_FILE: /run/secrets/database_url
+  DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID}
+  DISCORD_OAUTH_CLIENT_SECRET_FILE: /run/secrets/discord_oauth_client_secret
+  PORTAL_SESSION_SIGNING_SECRET_FILE: /run/secrets/portal_session_signing_secret
+  PORTAL_DISCORD_REDIRECT_URI: ${PORTAL_DISCORD_REDIRECT_URI}
+  DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+  PUBLIC_CHANNEL_ID: ${PUBLIC_CHANNEL_ID}
+  S3_REGION: ${S3_REGION}
+  S3_BUCKET: ${S3_BUCKET}
+  S3_ENDPOINT: ${S3_ENDPOINT}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  S3_SERVER_SIDE_ENCRYPTION: ${S3_SERVER_SIDE_ENCRYPTION:-none}
+  S3_ACCESS_KEY_ID_FILE: /run/secrets/s3_access_key_id
+  S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret_access_key
+  CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+  CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
+  MAX_FILES_PER_SUBMISSION: ${MAX_FILES_PER_SUBMISSION:-10}
+  MAX_FILE_BYTES: ${MAX_FILE_BYTES:-10485760}
+  MAX_SUBMISSION_CHARACTERS: ${MAX_SUBMISSION_CHARACTERS:-12000}
+  PORTAL_LOGIN_ATTEMPTS_PER_MINUTE: ${PORTAL_LOGIN_ATTEMPTS_PER_MINUTE:-10}
+  PORTAL_DRAFTS_PER_MINUTE: ${PORTAL_DRAFTS_PER_MINUTE:-20}
+  PORTAL_UPLOADS_PER_MINUTE: ${PORTAL_UPLOADS_PER_MINUTE:-12}
+  PORTAL_SUBMITS_PER_MINUTE: ${PORTAL_SUBMITS_PER_MINUTE:-8}
+
+x-portal-secrets: &portal-secrets
+  - database_url
+  - discord_oauth_client_secret
+  - portal_session_signing_secret
+  - s3_access_key_id
+  - s3_secret_access_key
+
 services:
   postgres:
     image: postgres:latest
@@ -135,6 +173,32 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  portal:
+    build:
+      context: .
+      dockerfile: portal-api/Dockerfile
+    environment: *portal-environment
+    secrets: *portal-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${PORTAL_HOST_PORT:-8080}:8080"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/app/portal-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
   minio:
     image: pgsty/silo:latest
     profiles: ["local-storage"]
@@ -160,6 +224,10 @@ secrets:
     file: ./secrets/discord_token
   interaction_signing_secret:
     file: ./secrets/interaction_signing_secret
+  discord_oauth_client_secret:
+    file: ./secrets/discord_oauth_client_secret
+  portal_session_signing_secret:
+    file: ./secrets/portal_session_signing_secret
   s3_access_key_id:
     file: ./secrets/s3_access_key_id
   s3_secret_access_key:

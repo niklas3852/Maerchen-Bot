@@ -68,14 +68,14 @@ Abgebrochene Entwürfe werden direkt im Hintergrund bereinigt. Unfertige Entwür
 
 ## Betrieb mit Docker
 
-Der Bot wird mit Docker Compose betrieben. Dabei laufen Bot, Veröffentlichungs-Worker, PostgreSQL und ClamAV getrennt voneinander. Für Anhänge wird ein privater S3-Bucket verwendet; MinIO kann für lokale Tests genutzt werden.
+Der Bot wird mit Docker Compose betrieben. Dabei laufen Bot, Veröffentlichungs-Worker, PostgreSQL, ClamAV und das Portal getrennt voneinander. Für Anhänge wird ein privater S3-Bucket verwendet; MinIO kann für lokale Tests genutzt werden.
 
 Das Bot-Image basiert auf einem fest gepinnten Node-Image. Die übrigen Dienst-Images sollten bei einem geplanten Wartungstermin geprüft und ebenfalls gezielt aktualisiert werden, statt unkontrolliert mit einem neuen Tag zu starten.
 
 Vor dem ersten Start:
 
 1. `config/.env.example` nach `config/.env` kopieren und die Variablen für den Server ausfüllen.
-2. Die Dateien unter secrets/ mit echten, nicht versionierten Zugangsdaten anlegen.
+2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen. Für das Portal gehören zusätzlich `discord_oauth_client_secret` und ein eigener, zufälliger `portal_session_signing_secret` dazu; der Bot-Token wird bewusst nicht in den Portal-Container gegeben.
 3. Im Discord Developer Portal Direktnachrichten und den Nachrichteninhalt für den Bot aktivieren.
 4. Die Datenbank einmalig vorbereiten und anschließend Bot und Worker starten:
 
@@ -83,6 +83,16 @@ Vor dem ersten Start:
 docker compose --env-file config/.env run --rm migrate
 docker compose --env-file config/.env up -d bot worker
 ~~~
+
+Das Portal wird separat gebaut und startet zunächst nur auf dem lokalen Server-Interface. Ein TLS-Reverse-Proxy muss davorstehen, bevor die Portal-URL oder der Discord-OAuth-Callback öffentlich aktiviert werden:
+
+~~~bash
+docker compose --env-file config/.env build portal
+docker compose --env-file config/.env up -d clamav portal
+curl --fail http://127.0.0.1:${PORTAL_HOST_PORT:-8080}/healthz
+~~~
+
+Die vollständige Qualitäts-, Sicherheits-, Backup- und Staging-Abnahme steht in [`docs/web-portal-agent-plan/06-qualitaet-staging-protokoll.md`](docs/web-portal-agent-plan/06-qualitaet-staging-protokoll.md). `PORTAL_INTAKE_ENABLED` bleibt bis zu dieser Abnahme auf `false`.
 
 Nach dem ersten Start die privaten Slash-Befehle registrieren:
 

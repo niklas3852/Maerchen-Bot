@@ -16,11 +16,17 @@ type Config struct {
 	DiscordClientID         string
 	DiscordClientSecret     string
 	DiscordRedirectURI      string
+	SessionSigningSecret    string
 	DiscordGuildID          string
 	PublicChannelID         string
 	CookieSecure            bool
+	TrustProxy              bool
 	SessionTTL              time.Duration
 	LoginTTL                time.Duration
+	LoginAttemptsPerMinute  int
+	DraftsPerMinute         int
+	UploadsPerMinute        int
+	SubmitsPerMinute        int
 	MaxFileBytes            int64
 	MaxFilesPerSubmission   int
 	MaxSubmissionCharacters int
@@ -75,6 +81,13 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if get("NODE_ENV") == "production" && redirect.Scheme != "https" {
 		return Config{}, errors.New("PORTAL_DISCORD_REDIRECT_URI must use HTTPS in production")
 	}
+	sessionSigningSecret, err := required("PORTAL_SESSION_SIGNING_SECRET")
+	if err != nil {
+		return Config{}, err
+	}
+	if len(sessionSigningSecret) < 32 {
+		return Config{}, errors.New("PORTAL_SESSION_SIGNING_SECRET must contain at least 32 characters")
+	}
 	guildID, err := required("DISCORD_GUILD_ID")
 	if err != nil {
 		return Config{}, err
@@ -104,6 +117,22 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	loginAttempts, err := positiveInt(get("PORTAL_LOGIN_ATTEMPTS_PER_MINUTE"), 10, "PORTAL_LOGIN_ATTEMPTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	draftsPerMinute, err := positiveInt(get("PORTAL_DRAFTS_PER_MINUTE"), 20, "PORTAL_DRAFTS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	uploadsPerMinute, err := positiveInt(get("PORTAL_UPLOADS_PER_MINUTE"), 12, "PORTAL_UPLOADS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	submitsPerMinute, err := positiveInt(get("PORTAL_SUBMITS_PER_MINUTE"), 8, "PORTAL_SUBMITS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
 	maxFileBytes, err := positiveInt64(get("MAX_FILE_BYTES"), 10*1024*1024, "MAX_FILE_BYTES")
 	if err != nil {
 		return Config{}, err
@@ -117,6 +146,10 @@ func LoadConfig(source map[string]string) (Config, error) {
 		return Config{}, err
 	}
 	cookieSecure, err := boolValue(get("PORTAL_COOKIE_SECURE"), get("NODE_ENV") == "production", "PORTAL_COOKIE_SECURE")
+	if err != nil {
+		return Config{}, err
+	}
+	trustProxy, err := boolValue(get("PORTAL_TRUST_PROXY"), false, "PORTAL_TRUST_PROXY")
 	if err != nil {
 		return Config{}, err
 	}
@@ -135,11 +168,17 @@ func LoadConfig(source map[string]string) (Config, error) {
 		DiscordClientID:         clientID,
 		DiscordClientSecret:     clientSecret,
 		DiscordRedirectURI:      redirectURI,
+		SessionSigningSecret:    sessionSigningSecret,
 		DiscordGuildID:          guildID,
 		PublicChannelID:         publicChannelID,
 		CookieSecure:            cookieSecure,
+		TrustProxy:              trustProxy,
 		SessionTTL:              sessionTTL,
 		LoginTTL:                loginTTL,
+		LoginAttemptsPerMinute:  loginAttempts,
+		DraftsPerMinute:         draftsPerMinute,
+		UploadsPerMinute:        uploadsPerMinute,
+		SubmitsPerMinute:        submitsPerMinute,
 		MaxFileBytes:            maxFileBytes,
 		MaxFilesPerSubmission:   maxFiles,
 		MaxSubmissionCharacters: maxCharacters,
