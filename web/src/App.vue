@@ -47,10 +47,7 @@ let hydratingDraft = false;
 
 const filters: { key: SubmissionFilter; label: string }[] = [
   { key: 'all', label: 'Übersicht' },
-  { key: 'draft', label: 'Entwürfe' },
-  { key: 'ready', label: 'Bereit' },
   { key: 'review', label: 'Eingesendet' },
-  { key: 'approved', label: 'Angenommen' },
   { key: 'published', label: 'Veröffentlicht' },
   { key: 'rejected', label: 'Abgelehnt' },
   { key: 'archived', label: 'Archiv' }
@@ -164,9 +161,8 @@ function setLocation(path: string, historyMode: HistoryMode): void {
 }
 
 function filterForSubmission(submission: Submission): SubmissionFilter {
-  if (submission.status === 'DRAFT') return submission.draftStage === 'COMPLETE' ? 'ready' : 'draft';
-  if (['IN_REVIEW', 'PUBLISHING', 'PUBLISH_FAILED'].includes(submission.status)) return 'review';
-  if (submission.status === 'APPROVED') return 'approved';
+  if (submission.status === 'DRAFT') return 'all';
+  if (['IN_REVIEW', 'APPROVED', 'PUBLISHING', 'PUBLISH_FAILED'].includes(submission.status)) return 'review';
   if (submission.status === 'PUBLISHED') return 'published';
   if (submission.status === 'REJECTED') return 'rejected';
   return 'archived';

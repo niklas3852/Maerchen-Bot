@@ -14,6 +14,11 @@ describe('portal presentation helpers', () => {
     expect(presentationFor(draft).label).toBe('Bereit zur Bestätigung');
   });
 
+  it('keeps accepted submissions with the sent category', () => {
+    const approved: Submission = { ...draft, id: 'approved-1', status: 'APPROVED' };
+    expect(matchesFilter(approved, 'review')).toBe(true);
+  });
+
   it('requires the same minimum content as the backend before submitting', () => {
     expect(validationErrors('', [], 0)).toContain('Gib deiner Einsendung einen Titel.');
     expect(validationErrors('Ein Titel', [], 0)).toContain('Füge mindestens einen Textteil oder einen Anhang hinzu.');

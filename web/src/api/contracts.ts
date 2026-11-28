@@ -132,7 +132,7 @@ export function matchesFilter(submission: Submission, filter: SubmissionFilter):
     case 'ready':
       return submission.status === 'DRAFT' && submission.draftStage === 'COMPLETE';
     case 'review':
-      return ['IN_REVIEW', 'PUBLISHING', 'PUBLISH_FAILED'].includes(submission.status);
+      return ['IN_REVIEW', 'APPROVED', 'PUBLISHING', 'PUBLISH_FAILED'].includes(submission.status);
     case 'approved':
       return submission.status === 'APPROVED';
     case 'published':
