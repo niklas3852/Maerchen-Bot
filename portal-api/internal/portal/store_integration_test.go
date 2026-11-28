@@ -1,0 +1,70 @@
+package portal
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestPostgresStorePortalLifecycle(t *testing.T) {
+	databaseURL := os.Getenv("PORTAL_TEST_DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("PORTAL_TEST_DATABASE_URL is not configured")
+	}
+	ctx := context.Background()
+	store, err := NewPostgresStore(ctx, databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	user := User{ID: "portal-integration-user", Tag: "Portal Test"}
+	first, err := store.CreateDraft(ctx, user, "portal-integration-guild")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.CreateDraft(ctx, user, "portal-integration-guild")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == second.ID || first.Origin != OriginWebPortal || second.Origin != OriginWebPortal {
+		t.Fatalf("web portal drafts were not created independently: %#v / %#v", first, second)
+	}
+	detail, err := store.UpdateDraft(ctx, first.ID, user.ID, UpdateDraftInput{
+		Title: "Integration im Winter",
+		Parts: []DraftPartInput{{Content: "Der erste Teil."}, {Content: "Der zweite Teil."}},
+	})
+	if err != nil || len(detail.Parts) != 2 || !detail.ReadyToSubmit() {
+		t.Fatalf("draft was not updated correctly: %#v (%v)", detail, err)
+	}
+	firstAsset := UploadedAsset{
+		ID: "3d7e2310-4bd5-47e3-a44c-0ef46f1cd920", StorageKey: "integration/first.png", OriginalName: "first.png",
+		SafeName: "first.png", Mime: "image/png", SizeBytes: 12, SHA256: "a",
+	}
+	attachment, err := store.AttachUploaded(ctx, first.ID, user.ID, firstAsset, time.Now().Add(time.Hour), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removedKey, err := store.RemoveAttachment(ctx, first.ID, user.ID, attachment.ID)
+	if err != nil || removedKey != firstAsset.StorageKey {
+		t.Fatalf("attachment removal failed: key=%q err=%v", removedKey, err)
+	}
+	secondAsset := UploadedAsset{
+		ID: "f145d647-8406-4134-a9dd-3452b0753a8a", StorageKey: "integration/second.pdf", OriginalName: "second.pdf",
+		SafeName: "second.pdf", Mime: "application/pdf", SizeBytes: 16, SHA256: "b",
+	}
+	if _, err := store.AttachUploaded(ctx, first.ID, user.ID, secondAsset, time.Now().Add(time.Hour), 10); err != nil {
+		t.Fatal(err)
+	}
+	submitted, alreadySubmitted, err := store.SubmitDraft(ctx, first.ID, user.ID)
+	if err != nil || alreadySubmitted || submitted.Status != StatusInReview {
+		t.Fatalf("submission transition failed: %#v already=%t err=%v", submitted, alreadySubmitted, err)
+	}
+	if _, alreadySubmitted, err := store.SubmitDraft(ctx, first.ID, user.ID); err != nil || !alreadySubmitted {
+		t.Fatalf("submit was not idempotent: already=%t err=%v", alreadySubmitted, err)
+	}
+	var jobs int
+	if err := store.pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_jobs WHERE submission_id = $1 AND type = 'SEND_MODERATION_CARD'`, first.ID).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("expected one moderation outbox job, got %d (%v)", jobs, err)
+	}
+}

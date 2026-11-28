@@ -29,4 +29,11 @@ describe('database migrations', () => {
     expect(portal?.sql).not.toContain('access_token');
     expect(portal?.sql).not.toContain('refresh_token');
   });
+
+  it('keeps portal upload records valid after an attached file is removed', () => {
+    const cleanup = migrations.find((candidate) => candidate.id === '006_portal_upload_attachment_cleanup');
+
+    expect(cleanup?.sql).toContain('DROP CONSTRAINT');
+    expect(cleanup?.sql).toContain("attachment_id IS NULL OR scan_status = 'CLEAN'");
+  });
 });

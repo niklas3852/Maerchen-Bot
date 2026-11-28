@@ -75,5 +75,12 @@ export const migrations: Migration[] = [
       'CREATE INDEX portal_uploads_expiry_idx ON portal_uploads (expires_at) WHERE attachment_id IS NULL;',
       'REVOKE ALL ON TABLE web_sessions, oauth_login_attempts, portal_uploads FROM PUBLIC;'
     ].join('\n')
+  },
+  {
+    id: '006_portal_upload_attachment_cleanup',
+    sql: [
+      "DO $$ DECLARE constraint_name TEXT; BEGIN FOR constraint_name IN SELECT conname FROM pg_constraint WHERE conrelid = 'portal_uploads'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%attachment_id%' LOOP EXECUTE format('ALTER TABLE portal_uploads DROP CONSTRAINT %I', constraint_name); END LOOP; END $$;",
+      "ALTER TABLE portal_uploads ADD CONSTRAINT portal_uploads_attachment_clean_check CHECK (attachment_id IS NULL OR scan_status = 'CLEAN');"
+    ].join('\n')
   }
 ];

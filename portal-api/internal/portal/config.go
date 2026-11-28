@@ -1,0 +1,235 @@
+package portal
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	Address                 string
+	DatabaseURL             string
+	DiscordClientID         string
+	DiscordClientSecret     string
+	DiscordRedirectURI      string
+	DiscordGuildID          string
+	PublicChannelID         string
+	CookieSecure            bool
+	SessionTTL              time.Duration
+	LoginTTL                time.Duration
+	MaxFileBytes            int64
+	MaxFilesPerSubmission   int
+	MaxSubmissionCharacters int
+	S3Region                string
+	S3Bucket                string
+	S3Endpoint              string
+	S3ForcePathStyle        bool
+	S3ServerSideEncryption  string
+	S3AccessKeyID           string
+	S3SecretAccessKey       string
+	ClamAVAddress           string
+	ClamAVRequired          bool
+	StaticDir               string
+}
+
+func LoadConfig(source map[string]string) (Config, error) {
+	get := func(name string) string { return strings.TrimSpace(source[name]) }
+	required := func(name string) (string, error) {
+		value, err := secretOrValue(name, source)
+		if err != nil {
+			return "", err
+		}
+		if value == "" {
+			return "", fmt.Errorf("missing required portal configuration: %s", name)
+		}
+		return value, nil
+	}
+
+	databaseURL, err := required("DATABASE_URL")
+	if err != nil {
+		return Config{}, err
+	}
+	if _, err := url.ParseRequestURI(databaseURL); err != nil {
+		return Config{}, fmt.Errorf("DATABASE_URL must be a valid connection URL: %w", err)
+	}
+	clientID, err := required("DISCORD_APPLICATION_ID")
+	if err != nil {
+		return Config{}, err
+	}
+	clientSecret, err := required("DISCORD_OAUTH_CLIENT_SECRET")
+	if err != nil {
+		return Config{}, err
+	}
+	redirectURI, err := required("PORTAL_DISCORD_REDIRECT_URI")
+	if err != nil {
+		return Config{}, err
+	}
+	redirect, err := url.ParseRequestURI(redirectURI)
+	if err != nil || redirect.Scheme == "" || redirect.Host == "" {
+		return Config{}, errors.New("PORTAL_DISCORD_REDIRECT_URI must be an absolute URL")
+	}
+	if get("NODE_ENV") == "production" && redirect.Scheme != "https" {
+		return Config{}, errors.New("PORTAL_DISCORD_REDIRECT_URI must use HTTPS in production")
+	}
+	guildID, err := required("DISCORD_GUILD_ID")
+	if err != nil {
+		return Config{}, err
+	}
+	publicChannelID, err := required("PUBLIC_CHANNEL_ID")
+	if err != nil {
+		return Config{}, err
+	}
+	s3AccessKeyID, err := required("S3_ACCESS_KEY_ID")
+	if err != nil {
+		return Config{}, err
+	}
+	s3SecretAccessKey, err := required("S3_SECRET_ACCESS_KEY")
+	if err != nil {
+		return Config{}, err
+	}
+	s3Bucket, err := required("S3_BUCKET")
+	if err != nil {
+		return Config{}, err
+	}
+
+	sessionTTL, err := durationHours(get("PORTAL_SESSION_TTL_HOURS"), 24*14, "PORTAL_SESSION_TTL_HOURS")
+	if err != nil {
+		return Config{}, err
+	}
+	loginTTL, err := durationMinutes(get("PORTAL_LOGIN_TTL_MINUTES"), 10, "PORTAL_LOGIN_TTL_MINUTES")
+	if err != nil {
+		return Config{}, err
+	}
+	maxFileBytes, err := positiveInt64(get("MAX_FILE_BYTES"), 10*1024*1024, "MAX_FILE_BYTES")
+	if err != nil {
+		return Config{}, err
+	}
+	maxFiles, err := positiveInt(get("MAX_FILES_PER_SUBMISSION"), 10, "MAX_FILES_PER_SUBMISSION")
+	if err != nil {
+		return Config{}, err
+	}
+	maxCharacters, err := positiveInt(get("MAX_SUBMISSION_CHARACTERS"), 12_000, "MAX_SUBMISSION_CHARACTERS")
+	if err != nil {
+		return Config{}, err
+	}
+	cookieSecure, err := boolValue(get("PORTAL_COOKIE_SECURE"), get("NODE_ENV") == "production", "PORTAL_COOKIE_SECURE")
+	if err != nil {
+		return Config{}, err
+	}
+	forcePath, err := boolValue(get("S3_FORCE_PATH_STYLE"), false, "S3_FORCE_PATH_STYLE")
+	if err != nil {
+		return Config{}, err
+	}
+	clamRequired, err := boolValue(get("CLAMAV_REQUIRED"), true, "CLAMAV_REQUIRED")
+	if err != nil {
+		return Config{}, err
+	}
+
+	return Config{
+		Address:                 fallback(get("PORTAL_ADDRESS"), ":8080"),
+		DatabaseURL:             databaseURL,
+		DiscordClientID:         clientID,
+		DiscordClientSecret:     clientSecret,
+		DiscordRedirectURI:      redirectURI,
+		DiscordGuildID:          guildID,
+		PublicChannelID:         publicChannelID,
+		CookieSecure:            cookieSecure,
+		SessionTTL:              sessionTTL,
+		LoginTTL:                loginTTL,
+		MaxFileBytes:            maxFileBytes,
+		MaxFilesPerSubmission:   maxFiles,
+		MaxSubmissionCharacters: maxCharacters,
+		S3Region:                fallback(get("S3_REGION"), "eu-central-1"),
+		S3Bucket:                s3Bucket,
+		S3Endpoint:              get("S3_ENDPOINT"),
+		S3ForcePathStyle:        forcePath,
+		S3ServerSideEncryption:  fallback(get("S3_SERVER_SIDE_ENCRYPTION"), "AES256"),
+		S3AccessKeyID:           s3AccessKeyID,
+		S3SecretAccessKey:       s3SecretAccessKey,
+		ClamAVAddress:           fallback(get("CLAMAV_ADDRESS"), fallback(get("CLAMAV_HOST"), "clamav")+":"+fallback(get("CLAMAV_PORT"), "3310")),
+		ClamAVRequired:          clamRequired,
+		StaticDir:               get("PORTAL_STATIC_DIR"),
+	}, nil
+}
+
+func Environment() map[string]string {
+	values := make(map[string]string)
+	for _, entry := range os.Environ() {
+		key, value, found := strings.Cut(entry, "=")
+		if found {
+			values[key] = value
+		}
+	}
+	return values
+}
+
+func secretOrValue(name string, source map[string]string) (string, error) {
+	if file := strings.TrimSpace(source[name+"_FILE"]); file != "" {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			return "", fmt.Errorf("read %s_FILE: %w", name, err)
+		}
+		return strings.TrimSpace(string(body)), nil
+	}
+	return strings.TrimSpace(source[name]), nil
+}
+
+func durationHours(raw string, fallbackHours int, name string) (time.Duration, error) {
+	hours, err := positiveInt(raw, fallbackHours, name)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(hours) * time.Hour, nil
+}
+
+func durationMinutes(raw string, fallbackMinutes int, name string) (time.Duration, error) {
+	minutes, err := positiveInt(raw, fallbackMinutes, name)
+	if err != nil {
+		return 0, err
+	}
+	return time.Duration(minutes) * time.Minute, nil
+}
+
+func positiveInt(raw string, fallbackValue int, name string) (int, error) {
+	if raw == "" {
+		return fallbackValue, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return value, nil
+}
+
+func positiveInt64(raw string, fallbackValue int64, name string) (int64, error) {
+	if raw == "" {
+		return fallbackValue, nil
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || value < 1 {
+		return 0, fmt.Errorf("%s must be a positive integer", name)
+	}
+	return value, nil
+}
+
+func boolValue(raw string, fallbackValue bool, name string) (bool, error) {
+	if raw == "" {
+		return fallbackValue, nil
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false", name)
+	}
+	return value, nil
+}
+
+func fallback(value, fallbackValue string) string {
+	if value == "" {
+		return fallbackValue
+	}
+	return value
+}
