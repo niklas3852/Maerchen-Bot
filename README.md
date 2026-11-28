@@ -1,88 +1,60 @@
-# Märchen-Bot 2.0
+# AdventsMärchenland
 
-Ein persistenter Discord-Workflow für Community-Einsendungen: Personen schicken Inhalte und geprüfte Dateien per DM, berechtigte Moderator:innen entscheiden über Buttons, angenommene Beiträge werden zuverlässig im öffentlichen Channel veröffentlicht.
+![](https://t4.ftcdn.net/jpg/05/24/99/33/360_F_524993392_tR3RoTlHTdPYcFJgTydzFdHPjzrW8Gev.jpg)
 
-Der Bot ist ein modularer Monolith: ein Codebestand, zwei getrennte Prozesse (Gateway-Bot und Worker), PostgreSQL als Quelle der Wahrheit und privater S3-kompatibler Dateispeicher. Das ist für einen einzelnen Community-Server robust, testbar und ohne unnötige Betriebs-Komplexität skalierbar.
+AdventsMärchenland wurde damals für den Marmeladenoma-Discord gebaut: In der Adventszeit können Mitglieder dem Bot ihre Geschichten, Gedichte, Bilder und kleinen Ideen direkt schicken. Das Team schaut sie sich in Ruhe an und entscheidet dann, was im öffentlichen Advents-Channel erscheint.
 
-## Sicherheits- und Zuverlässigkeitsversprechen
+Der Ablauf ist bewusst einfach geblieben. Im Hintergrund ist der Bot inzwischen aber so aufgebaut, dass Einsendungen, Entscheidungen und Veröffentlichungen auch nach einem Neustart nicht verloren gehen.
 
-- Eine Einsendung wird erst bestätigt, wenn sie dauerhaft gespeichert ist.
-- Jeder Moderationsklick prüft Discord-Server, Channel, Moderationsrolle, Button-Signatur und aktuellen Status.
-- Der erste gültige Klick wird transaktional festgehalten; spätere oder gefälschte Klicks können nichts überschreiben.
-- Veröffentlichungen und Benachrichtigungen laufen über eine persistente Outbox mit Wiederholungen.
-- Nach einem Neustart werden offene DM-Entwürfe, Moderationsentscheidungen und ausstehende Jobs fortgesetzt.
-- Dateianhänge werden vor der Moderation auf Größe, tatsächlichen Typ und Malware geprüft.
-- Der Bot besitzt kein Administrator-Recht; Geheimnisse und Einsendungstexte landen nie im Repository oder in Logs.
+## So funktioniert es
 
-## Dienste
-
-| Dienst | Verantwortung |
-| --- | --- |
-| bot | Discord-DMs, Buttons, Rechteprüfung, persistente Zustandsübergänge |
-| worker | Moderationskarten, Veröffentlichung, Benachrichtigungen und sichere Wiederholungen |
-| postgres | Einsendungen, Zustände, Audit-Log und Outbox-Jobs |
-| S3/MinIO | Private, geprüfte Anhänge |
-| clamav | Malware-Scan vor einer Moderationsfreigabe |
-
-## Workflow
-
-1. Eine Person schreibt dem Bot per DM und startet eine Einsendung.
-2. Titel, Text und erlaubte Dateien werden als Entwurf in PostgreSQL gespeichert.
-3. Die Person klickt auf „Einsendung absenden“.
-4. Der Worker erstellt eine Moderationskarte mit signierten Buttons im privaten Moderationschannel.
-5. Nur Mitglieder einer konfigurierten Moderationsrolle können annehmen oder ablehnen.
-6. Eine Annahme erzeugt einen persistierten Veröffentlichungsauftrag.
-7. Der Worker postet den Beitrag, speichert die öffentliche Nachrichten-ID und benachrichtigt anschließend die Person.
+1. Eine Person schreibt dem Bot privat und startet ihre Einsendung.
+2. Der Bot fragt nach Titel und Inhalt. Bilder und PDF-Dateien können direkt mitgeschickt werden.
+3. Nach dem Absenden landet der Beitrag im privaten Moderationschannel.
+4. Das Team entscheidet dort mit einem Button über Annahme oder Ablehnung.
+5. Bei einer Annahme veröffentlicht der Bot den Beitrag automatisch im festgelegten Channel und informiert die einsendende Person.
 
 ## Private Befehle
 
-Der Bot erkennt im privaten Chat sowohl die klassischen Ausrufezeichen-Befehle als auch die entsprechenden Slash-Schreibweisen als Textbefehle:
+Im privaten Chat versteht der Bot diese Befehle:
 
-| Befehl | Wirkung |
+| Befehl | Was passiert |
 | --- | --- |
-| !start oder /start | Neue Einsendung beginnen |
-| !hilfe oder /help | Alle verfügbaren privaten Befehle anzeigen |
-| !einsendungen oder /einsendungen | Eigene Einsendungen samt Status anzeigen |
-| !abbrechen | Aktuellen, noch nicht eingereichten Entwurf löschen |
+| !start oder /start | Eine neue Einsendung beginnen |
+| !hilfe oder /help | Die Befehlsübersicht anzeigen |
+| !einsendungen oder /einsendungen | Eigene Einsendungen und ihren Status ansehen |
+| !abbrechen | Einen noch nicht abgeschickten Entwurf löschen |
 
-Die Einsendungsübersicht ist paginiert und technisch an die Discord-ID der anfragenden Person gebunden. Sie zeigt ausschließlich eigene Entwürfe, Einsendungen in Prüfung, Annahmen, Ablehnungen und Veröffentlichungen.
+Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht.
 
-## Lokaler Docker-Betrieb
+## Was im Hintergrund passiert
 
-1. Kopiere .env.example in eine lokale, nicht versionierte Konfigurationsdatei und erstelle die Dateien unter secrets/.
-2. Lege einen privaten S3-Bucket an und verwende Zugangsdaten, die ausschließlich Zugriff auf diesen Bucket haben. Für lokale Entwicklung kann MinIO über das Profil local-storage verwendet werden.
-3. Aktiviere im Discord Developer Portal die notwendigen Gateway Intents für Direktnachrichten und Nachrichteninhalte.
-4. Starte erst die Migration und danach die Dienste:
+Der Bot speichert Einsendungen und Moderationsentscheidungen dauerhaft in PostgreSQL. Dateien liegen getrennt in einem privaten S3-kompatiblen Speicher und werden vor der Moderation auf erlaubte Typen, Größe und Schadsoftware geprüft.
+
+Die Veröffentlichung läuft als eigener Hintergrundauftrag. Sollte Discord, der Bot oder der Server gerade nicht erreichbar sein, wird der Auftrag sicher erneut versucht. Dadurch gehen weder Einsendungen verloren noch wird ein Beitrag bei einem Neustart einfach doppelt veröffentlicht.
+
+Moderationsbuttons funktionieren nur im festgelegten Moderationschannel und nur für die hinterlegten Rollen. Jede Entscheidung wird mit Zeitpunkt und Discord-Account festgehalten.
+
+## Betrieb mit Docker
+
+Der Bot wird mit Docker Compose betrieben. Dabei laufen Bot, Veröffentlichungs-Worker, PostgreSQL und ClamAV getrennt voneinander. Für Anhänge wird ein privater S3-Bucket verwendet; MinIO kann für lokale Tests genutzt werden.
+
+Vor dem ersten Start:
+
+1. Die Variablen aus .env.example für den Server ausfüllen.
+2. Die Dateien unter secrets/ mit echten, nicht versionierten Zugangsdaten anlegen.
+3. Im Discord Developer Portal Direktnachrichten und den Nachrichteninhalt für den Bot aktivieren.
+4. Die Datenbank einmalig vorbereiten und anschließend Bot und Worker starten:
 
 ~~~bash
 docker compose run --rm migrate
 docker compose up -d bot worker
 ~~~
 
-Für lokale PostgreSQL- und ClamAV-Container:
+Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Administrator-Rechte sind nicht nötig.
 
-~~~bash
-docker compose up -d postgres clamav
-~~~
+## Vor dem Livegang
 
-Die tatsächliche Produktionskonfiguration gehört nicht in dieses Repository. Container-Images werden vor einem Live-Einsatz auf konkrete Digests gepinnt.
+Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Einsendung senden, Bot neu starten, annehmen, ablehnen und die Veröffentlichung prüfen.
 
-## Discord-Rechte
-
-Im Moderations- und Veröffentlichungschannel reichen View Channel, Send Messages, Embed Links, Attach Files, Read Message History und Use Application Commands. Der Bot benötigt weder Administrator noch Manage Server.
-
-## Aufbewahrung und Datenschutz
-
-Aufbewahrungsfristen werden über die Saisonrichtlinie festgelegt und vor Beginn transparent kommuniziert. Der Worker markiert nicht fertige Entwürfe nach der konfigurierten Frist als abgelaufen. Datenbank- und Objekt-Backups müssen verschlüsselt, extern und durch regelmäßige Wiederherstellungstests geprüft werden. Einsendungstexte dürfen nicht in Monitoring- oder Logsysteme kopiert werden.
-
-## Qualitätschecks
-
-~~~bash
-npm ci
-npm run check
-npm test
-npm run build
-docker compose config
-~~~
-
-Vor dem Livegang gehören ein Staging-Server, eine Test-Discord-Guild und Restart-/Fehlerinjektionstests zum Freigabeprozess.
+Viel Freude mit dem AdventsMärchenland. 🎄
