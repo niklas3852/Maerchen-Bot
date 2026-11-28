@@ -38,6 +38,7 @@ export interface IntakeDependencies {
     | 'maxFilesPerSubmission'
     | 'maxSubmissionCharacters'
     | 'maxSubmissionsPerDay'
+    | 'dailyLimitBypassUserIds'
     | 'maxDmMessagesPerMinute'
   >;
   repository: SubmissionRepository;
@@ -606,6 +607,7 @@ export async function handleIntakeModal(
     content,
     interactionId: interaction.id,
     dailyLimit: dependencies.config.maxSubmissionsPerDay,
+    dailyLimitBypassUserIds: dependencies.config.dailyLimitBypassUserIds,
     maxCharacters: dependencies.config.maxSubmissionCharacters
   });
   await refreshDraftPanelAfterModal(

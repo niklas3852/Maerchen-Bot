@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { loadConfig } from '../src/config/env.js';
+import { bypassesDailySubmissionLimit } from '../src/db/repository.js';
 
 function environment(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
   return {
@@ -35,5 +36,17 @@ describe('object storage encryption configuration', () => {
 
   it('rejects misspelled encryption settings before the bot starts', () => {
     expect(() => loadConfig(environment({ S3_SERVER_SIDE_ENCRYPTION: 'something-else' }))).toThrow();
+  });
+
+  it('reads an explicit comma-separated admin bypass list', () => {
+    const config = loadConfig(environment({ DAILY_LIMIT_BYPASS_USER_IDS: '123456789, 987654321' }));
+
+    expect(config.dailyLimitBypassUserIds).toEqual(['123456789', '987654321']);
+    expect(bypassesDailySubmissionLimit('987654321', config.dailyLimitBypassUserIds)).toBe(true);
+    expect(bypassesDailySubmissionLimit('111111111', config.dailyLimitBypassUserIds)).toBe(false);
+  });
+
+  it('rejects malformed bypass entries before the bot starts', () => {
+    expect(() => loadConfig(environment({ DAILY_LIMIT_BYPASS_USER_IDS: 'not-a-discord-id' }))).toThrow();
   });
 });

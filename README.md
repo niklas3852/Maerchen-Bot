@@ -78,6 +78,10 @@ Alle Nachrichten, Embeds, Farben, Buttons, Emojis, Modal-Texte und Beschreibunge
 
 Nach Änderungen an `config/message_config.json` Bot und Worker neu starten. Wenn Slash-Befehlsnamen oder -Beschreibungen geändert wurden, die Befehle anschließend erneut registrieren.
 
+## Admin-Tests ohne Tageslimit
+
+Für gezielte Tests können Discord-Nutzer-IDs in `DAILY_LIMIT_BYPASS_USER_IDS` eingetragen werden, getrennt durch Kommas. Diese Ausnahme gilt ausschließlich für die Anzahl der Einsendungen pro Tag. Ein offener Entwurf pro Person, Größenlimits, Dateiprüfungen und alle weiteren Schutzmechanismen bleiben aktiv.
+
 ## Vor dem Livegang
 
 Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Einsendung senden, Bot neu starten, annehmen, ablehnen und die Veröffentlichung prüfen.

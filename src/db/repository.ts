@@ -175,6 +175,10 @@ function reference(): string {
   return ['M', year, randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()].join('-');
 }
 
+export function bypassesDailySubmissionLimit(authorId: string, bypassUserIds: readonly string[]): boolean {
+  return bypassUserIds.includes(authorId);
+}
+
 export class SubmissionRepository {
   constructor(private readonly database: Database) {}
 
@@ -183,6 +187,7 @@ export class SubmissionRepository {
     authorId: string;
     authorTag: string;
     dailyLimit: number;
+    dailyLimitBypassUserIds: readonly string[];
   }): Promise<Submission> {
     return this.database.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [input.authorId]);
@@ -194,12 +199,14 @@ export class SubmissionRepository {
         return submissionFromRow(existing.rows[0]!);
       }
 
-      const today = await client.query<{ count: string }>(
-        "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
-        [input.authorId]
-      );
-      if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
-        throw new UserFacingError(messages.content.errors.dailyLimit);
+      if (!bypassesDailySubmissionLimit(input.authorId, input.dailyLimitBypassUserIds)) {
+        const today = await client.query<{ count: string }>(
+          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
+          [input.authorId]
+        );
+        if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
+          throw new UserFacingError(messages.content.errors.dailyLimit);
+        }
       }
 
       const created = await client.query<SubmissionRow>(
@@ -220,6 +227,7 @@ export class SubmissionRepository {
     content: string;
     interactionId: string;
     dailyLimit: number;
+    dailyLimitBypassUserIds: readonly string[];
     maxCharacters: number;
   }): Promise<DraftStartResult> {
     return this.database.transaction(async (client) => {
@@ -254,12 +262,14 @@ export class SubmissionRepository {
         return { kind: 'created', submission };
       }
 
-      const today = await client.query<{ count: string }>(
-        "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
-        [input.authorId]
-      );
-      if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
-        throw new UserFacingError(messages.content.errors.dailyLimit);
+      if (!bypassesDailySubmissionLimit(input.authorId, input.dailyLimitBypassUserIds)) {
+        const today = await client.query<{ count: string }>(
+          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
+          [input.authorId]
+        );
+        if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
+          throw new UserFacingError(messages.content.errors.dailyLimit);
+        }
       }
 
       const created = await client.query<SubmissionRow>(
