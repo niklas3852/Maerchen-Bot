@@ -13,6 +13,20 @@ export interface HistoryButtonPayload {
   page: number;
 }
 
+export type DraftAction = 'add' | 'preview' | 'back' | 'submit' | 'cancel' | 'rename';
+
+export interface DraftButtonPayload {
+  action: DraftAction;
+  authorId: string;
+  submissionId: string;
+}
+
+export interface IntakeModalPayload {
+  action: 'create' | 'rename';
+  authorId: string;
+  submissionId: string | null;
+}
+
 function signature(body: string, secret: string): string {
   return createHmac('sha256', secret).update(body).digest('base64url').slice(0, 16);
 }
@@ -80,4 +94,90 @@ export function parseHistoryButtonId(customId: string, secret: string): HistoryB
   }
 
   return { authorId, page };
+}
+
+export function createDraftButtonId(payload: DraftButtonPayload, secret: string): string {
+  const body = ['draft', payload.action, payload.authorId, payload.submissionId].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseDraftButtonId(customId: string, secret: string): DraftButtonPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 5 || parts[0] !== 'draft') {
+    return null;
+  }
+
+  const action = parts[1];
+  const authorId = parts[2];
+  const submissionId = parts[3];
+  const suppliedSignature = parts[4];
+  if (
+    !['add', 'preview', 'back', 'submit', 'cancel', 'rename'].includes(action ?? '') ||
+    !authorId ||
+    !/^\d+$/.test(authorId) ||
+    !submissionId ||
+    !suppliedSignature
+  ) {
+    return null;
+  }
+
+  const body = ['draft', action, authorId, submissionId].join(':');
+  const expected = Buffer.from(signature(body, secret));
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  return {
+    action: action as DraftAction,
+    authorId,
+    submissionId
+  };
+}
+
+export function createIntakeModalId(payload: IntakeModalPayload, secret: string): string {
+  const body = ['intake-modal', payload.action, payload.authorId, payload.submissionId ?? 'new'].join(':');
+  return [body, signature(body, secret)].join(':');
+}
+
+export function parseIntakeModalId(customId: string, secret: string): IntakeModalPayload | null {
+  const parts = customId.split(':');
+  if (parts.length !== 5 || parts[0] !== 'intake-modal') {
+    return null;
+  }
+
+  const action = parts[1];
+  const authorId = parts[2];
+  const rawSubmissionId = parts[3];
+  const suppliedSignature = parts[4];
+  if (
+    (action !== 'create' && action !== 'rename') ||
+    !authorId ||
+    !/^\d+$/.test(authorId) ||
+    !rawSubmissionId ||
+    !suppliedSignature
+  ) {
+    return null;
+  }
+
+  const body = ['intake-modal', action, authorId, rawSubmissionId].join(':');
+  const expected = Buffer.from(signature(body, secret));
+  const supplied = Buffer.from(suppliedSignature);
+  if (expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) {
+    return null;
+  }
+
+  const submissionId = rawSubmissionId === 'new' ? null : rawSubmissionId;
+  if (action === 'create' && submissionId !== null) {
+    return null;
+  }
+  if (action === 'rename' && submissionId === null) {
+    return null;
+  }
+
+  return {
+    action,
+    authorId,
+    submissionId
+  };
 }

@@ -4,7 +4,12 @@ import { loadConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { Database } from './db/database.js';
 import { SubmissionRepository } from './db/repository.js';
-import { handleIntakeButton, handleDirectMessage, isExpectedUserError } from './modules/intake/dm-handler.js';
+import {
+  handleIntakeButton,
+  handleIntakeModal,
+  handleDirectMessage,
+  isExpectedUserError
+} from './modules/intake/dm-handler.js';
 import { handleHistoryButton } from './modules/intake/history.js';
 import { handleModerationButton } from './modules/moderation/interaction-handler.js';
 import { handleDirectMessageSlashCommand } from './modules/intake/slash-commands.js';
@@ -70,6 +75,27 @@ async function main(): Promise<void> {
     }
 
     if (!interaction.isButton()) {
+      if (!interaction.isModalSubmit()) {
+        return;
+      }
+
+      try {
+        await handleIntakeModal(interaction, {
+          config,
+          repository,
+          attachments
+        });
+      } catch (error) {
+        logger.error({ err: error, interactionId: interaction.id }, 'modal processing failed');
+        const content = isExpectedUserError(error)
+          ? error.message
+          : 'Das Formular konnte gerade nicht verarbeitet werden. Bitte versuche es später erneut.';
+        if (interaction.deferred || interaction.replied) {
+          await interaction.editReply(content).catch(() => undefined);
+        } else {
+          await interaction.reply({ content }).catch(() => undefined);
+        }
+      }
       return;
     }
 

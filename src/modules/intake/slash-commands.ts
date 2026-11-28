@@ -2,9 +2,9 @@ import type { ChatInputCommandInteraction } from 'discord.js';
 
 import type { AppConfig } from '../../config/env.js';
 import type { SubmissionRepository } from '../../db/repository.js';
-import { helpMessage, historyMessage } from './history.js';
-
-const historyPageSize = 8;
+import { draftDashboard } from '../../discord/messages.js';
+import { createStartModal } from './dm-handler.js';
+import { helpMessage, historyMessage, historyPageSize } from './history.js';
 
 export interface SlashCommandDependencies {
   config: Pick<
@@ -34,17 +34,21 @@ export async function handleDirectMessageSlashCommand(
     return true;
   }
   if (interaction.commandName === 'start') {
-    const draft = await dependencies.repository.createDraft({
-      guildId: dependencies.config.discordGuildId,
-      authorId: interaction.user.id,
-      authorTag: interaction.user.tag,
-      dailyLimit: dependencies.config.maxSubmissionsPerDay
-    });
-    await interaction.reply(
-      draft.draftStage === 'TITLE'
-        ? 'Wie lautet der Titel deiner Einsendung?'
-        : 'Du hast bereits einen offenen Entwurf. Sende weitere Inhalte oder breche ihn mit /abbrechen ab.'
-    );
+    const existing = await dependencies.repository.getOpenDraft(interaction.user.id);
+    if (!existing) {
+      await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
+      return true;
+    }
+    if (existing.draftStage === 'TITLE') {
+      await interaction.reply('Dieser Entwurf wartet noch auf seinen Titel. Schreib ihn einfach als nächste Nachricht.');
+      return true;
+    }
+    const detail = await dependencies.repository.getDetail(existing.id);
+    if (!detail) {
+      await interaction.reply('Der Entwurf konnte nicht mehr gefunden werden. Bitte starte neu.');
+      return true;
+    }
+    await interaction.reply(draftDashboard(detail, dependencies.config.interactionSigningSecret));
     return true;
   }
   if (interaction.commandName === 'abbrechen') {

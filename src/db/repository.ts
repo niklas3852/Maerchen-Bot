@@ -255,6 +255,17 @@ export class SubmissionRepository {
     return submissionFromRow(result.rows[0]!);
   }
 
+  async renameDraft(submissionId: string, authorId: string, title: string): Promise<Submission> {
+    const result = await this.database.pool.query<SubmissionRow>(
+      "UPDATE submissions SET title = $1, updated_at = NOW() WHERE id = $2 AND author_id = $3 AND status = 'DRAFT' AND draft_stage = 'CONTENT' RETURNING " + submissionColumns,
+      [title, submissionId, authorId]
+    );
+    if (result.rowCount !== 1) {
+      throw new ConflictError('Der Entwurf ist nicht mehr offen.');
+    }
+    return submissionFromRow(result.rows[0]!);
+  }
+
   async appendPart(
     submissionId: string,
     authorId: string,

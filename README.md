@@ -8,15 +8,16 @@ Der Ablauf ist bewusst einfach geblieben. Im Hintergrund ist der Bot inzwischen 
 
 ## So funktioniert es
 
-1. Eine Person schreibt dem Bot privat und startet ihre Einsendung.
-2. Der Bot fragt nach Titel und Inhalt. Bilder und PDF-Dateien können direkt mitgeschickt werden.
-3. Nach dem Absenden landet der Beitrag im privaten Moderationschannel.
-4. Das Team entscheidet dort mit einem Button über Annahme oder Ablehnung.
-5. Bei einer Annahme veröffentlicht der Bot den Beitrag automatisch im festgelegten Channel und informiert die einsendende Person.
+1. Eine Person schreibt dem Bot privat und klickt auf „Neue Einsendung“.
+2. Ein kleines Formular fragt nach Titel und optional schon nach dem ersten Text.
+3. Danach können Texte, Bilder und PDFs in Ruhe nachgeschickt werden. Die Entwurfsübersicht zeigt jederzeit, was schon drin ist.
+4. Vor dem Abschicken gibt es eine Vorschau. Erst mit „Jetzt einsenden“ landet der Beitrag im privaten Moderationschannel.
+5. Das Team entscheidet dort mit einem Button über Annahme oder Ablehnung.
+6. Bei einer Annahme veröffentlicht der Bot den Beitrag automatisch im festgelegten Channel und informiert die einsendende Person.
 
 ## Private Befehle
 
-Im privaten Chat versteht der Bot diese Befehle:
+Im privaten Chat führen die Buttons durch den normalen Ablauf. Die Befehle bleiben als Abkürzung erhalten:
 
 | Befehl | Was passiert |
 | --- | --- |
@@ -25,7 +26,7 @@ Im privaten Chat versteht der Bot diese Befehle:
 | !einsendungen oder /einsendungen | Eigene Einsendungen und ihren Status ansehen |
 | !abbrechen | Einen noch nicht abgeschickten Entwurf löschen |
 
-Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht.
+Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht. Ein offener Entwurf lässt sich direkt umbenennen, ergänzen, in der Vorschau prüfen oder verwerfen.
 
 Die Befehle mit / werden einmalig beim Einrichten bei Discord registriert. Danach erscheinen sie im privaten Chat ganz normal in der Befehlsauswahl.
 

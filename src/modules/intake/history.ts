@@ -13,7 +13,7 @@ import type { SubmissionHistoryPage, SubmissionRepository } from '../../db/repos
 import type { Submission, SubmissionStatus } from '../../domain/submission.js';
 import { createHistoryButtonId, parseHistoryButtonId } from '../../utils/interaction-id.js';
 
-const pageSize = 8;
+export const historyPageSize = 8;
 
 export interface HistoryDependencies {
   config: Pick<AppConfig, 'interactionSigningSecret'>;
@@ -102,7 +102,7 @@ export function historyMessage(
   history: SubmissionHistoryPage,
   secret: string
 ): CommonMessageOptions {
-  const totalPages = Math.max(1, Math.ceil(history.total / pageSize));
+  const totalPages = Math.max(1, Math.ceil(history.total / historyPageSize));
   if (history.total === 0) {
     return {
       embeds: [
@@ -165,7 +165,7 @@ export async function handleDirectCommand(
     return true;
   }
   if (command === 'history') {
-    const history = await dependencies.repository.listForAuthor(message.author.id, 1, pageSize);
+    const history = await dependencies.repository.listForAuthor(message.author.id, 1, historyPageSize);
     await message.reply({
       ...historyMessage(message.author.id, 1, history, dependencies.config.interactionSigningSecret),
       allowedMentions: { parse: [], repliedUser: false }
@@ -193,13 +193,13 @@ export async function handleHistoryButton(
   }
 
   await interaction.deferUpdate();
-  const first = await dependencies.repository.listForAuthor(interaction.user.id, payload.page, pageSize);
-  const totalPages = Math.max(1, Math.ceil(first.total / pageSize));
+  const first = await dependencies.repository.listForAuthor(interaction.user.id, payload.page, historyPageSize);
+  const totalPages = Math.max(1, Math.ceil(first.total / historyPageSize));
   const page = Math.min(payload.page, totalPages);
   const history =
     page === payload.page
       ? first
-      : await dependencies.repository.listForAuthor(interaction.user.id, page, pageSize);
+      : await dependencies.repository.listForAuthor(interaction.user.id, page, historyPageSize);
 
   await interaction.message.edit(
     historyMessage(interaction.user.id, page, history, dependencies.config.interactionSigningSecret)
