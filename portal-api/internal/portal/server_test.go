@@ -28,6 +28,8 @@ type fakeStore struct {
 	asset            UploadedAsset
 	healthErr        error
 	consumeErr       error
+	oauthAttempt     OAuthAttempt
+	sessionCreates   int
 }
 
 func (store *fakeStore) Health(context.Context) error { return store.healthErr }
@@ -39,9 +41,10 @@ func (store *fakeStore) ConsumeOAuthAttempt(context.Context, string) (OAuthAttem
 	if store.consumeErr != nil {
 		return OAuthAttempt{}, store.consumeErr
 	}
-	return OAuthAttempt{}, ErrNotFound
+	return store.oauthAttempt, nil
 }
 func (store *fakeStore) CreateSession(context.Context, string, User, string, time.Time) error {
+	store.sessionCreates++
 	return nil
 }
 func (store *fakeStore) FindSession(_ context.Context, hash string) (Session, error) {
@@ -137,7 +140,7 @@ func TestLoginStartStoresStateAndRedirectsToDiscord(t *testing.T) {
 		t.Fatalf("unexpected login start response: status=%d store=%#v", response.Code, store)
 	}
 	location, err := url.Parse(response.Header().Get("Location"))
-	if err != nil || location.Host != "discord.com" || location.Query().Get("scope") != "identify" {
+	if err != nil || location.Host != "discord.com" || location.Query().Get("scope") != "identify guilds.members.read" {
 		t.Fatalf("unexpected OAuth redirect: %q (%v)", response.Header().Get("Location"), err)
 	}
 	if HashToken(location.Query().Get("state")) != store.attemptStateHash {
@@ -421,6 +424,33 @@ func TestOAuthCancellationExpiredAndRepeatedCallbacksAreRejected(t *testing.T) {
 	}
 }
 
+func TestOAuthCallbackRejectsNonMembersWithoutCreatingASession(t *testing.T) {
+	store := seededStore()
+	store.oauthAttempt = OAuthAttempt{PKCEVerifier: "verifier", ReturnPath: "/einsendungen"}
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	server.oauth.HTTPClient = &http.Client{Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var body string
+		switch request.URL.Path {
+		case "/api/oauth2/token":
+			body = `{"access_token":"access-token"}`
+		case "/api/v10/users/@me":
+			body = `{"id":"discord-user","username":"Winterfeder"}`
+		case "/api/v10/users/@me/guilds/guild/member":
+			return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{}`)), Request: request}, nil
+		default:
+			t.Fatalf("unexpected Discord endpoint: %s", request.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	})}
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil))
+
+	if response.Code != http.StatusForbidden || store.sessionCreates != 0 {
+		t.Fatalf("non-member callback = status %d, sessions %d; want 403 and no session", response.Code, store.sessionCreates)
+	}
+}
+
 func TestUploadRejectsFalseExtensionsOversizedFilesAndScannerRejections(t *testing.T) {
 	makeRequest := func(server *Server, name string, body []byte) *http.Request {
 		payload := &bytes.Buffer{}
@@ -518,6 +548,7 @@ func TestHealthRequiresDatabaseReadinessAndProvidesSecurityHeaders(t *testing.T)
 
 func TestPortalRequestLogsUseRequestAndSubmissionReferencesWithoutSensitiveValues(t *testing.T) {
 	store := seededStore()
+	store.consumeErr = ErrNotFound
 	logs := &bytes.Buffer{}
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 	server.logger = slog.New(slog.NewTextHandler(logs, nil))

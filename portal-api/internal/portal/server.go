@@ -44,7 +44,7 @@ func NewServer(config Config, store Store, blobs BlobStore, scanner Scanner, cli
 		scanner: scanner,
 		oauth: DiscordOAuth{
 			ClientID: config.DiscordClientID, ClientSecret: config.DiscordClientSecret,
-			RedirectURI: config.DiscordRedirectURI, HTTPClient: client,
+			RedirectURI: config.DiscordRedirectURI, GuildID: config.DiscordGuildID, HTTPClient: client,
 		},
 		logger:  logger,
 		now:     time.Now,
@@ -150,6 +150,10 @@ func (server *Server) finishDiscordLogin(writer http.ResponseWriter, request *ht
 		return
 	}
 	user, err := server.oauth.Authenticate(request.Context(), code, attempt.PKCEVerifier)
+	if errors.Is(err, ErrDiscordGuildMembershipRequired) {
+		writeError(writer, http.StatusForbidden, "Du musst Mitglied des Marmeladenoma-Discord-Servers sein, um das Portal zu nutzen.")
+		return
+	}
 	if err != nil {
 		writeError(writer, http.StatusBadGateway, "Discord konnte deine Anmeldung gerade nicht bestätigen.")
 		return

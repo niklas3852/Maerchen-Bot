@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,10 +16,13 @@ import (
 
 const discordOAuthIssuer = "https://discord.com"
 
+var ErrDiscordGuildMembershipRequired = errors.New("Discord account is not a member of the configured guild")
+
 type DiscordOAuth struct {
 	ClientID     string
 	ClientSecret string
 	RedirectURI  string
+	GuildID      string
 	HTTPClient   *http.Client
 }
 
@@ -57,7 +61,7 @@ func (oauth DiscordOAuth) AuthorizationURL(state, verifier string) string {
 		"client_id":             {oauth.ClientID},
 		"response_type":         {"code"},
 		"redirect_uri":          {oauth.RedirectURI},
-		"scope":                 {"identify"},
+		"scope":                 {"identify guilds.members.read"},
 		"state":                 {state},
 		"code_challenge":        {PKCEChallenge(verifier)},
 		"code_challenge_method": {"S256"},
@@ -117,6 +121,9 @@ func (oauth DiscordOAuth) Authenticate(ctx context.Context, code, verifier strin
 	if profile.ID == "" || profile.Username == "" {
 		return User{}, fmt.Errorf("Discord identity response was incomplete")
 	}
+	if err := oauth.requireGuildMembership(ctx, client, token.AccessToken); err != nil {
+		return User{}, err
+	}
 	tag := profile.GlobalName
 	if tag == "" {
 		tag = profile.Username
@@ -126,6 +133,26 @@ func (oauth DiscordOAuth) Authenticate(ctx context.Context, code, verifier strin
 		avatarURL = "https://cdn.discordapp.com/avatars/" + profile.ID + "/" + profile.Avatar + ".png?size=128"
 	}
 	return User{ID: profile.ID, Tag: tag, AvatarURL: avatarURL}, nil
+}
+
+func (oauth DiscordOAuth) requireGuildMembership(ctx context.Context, client *http.Client, accessToken string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://discord.com/api/v10/users/@me/guilds/"+url.PathEscape(oauth.GuildID)+"/member", nil)
+	if err != nil {
+		return fmt.Errorf("create Discord guild membership request: %w", err)
+	}
+	request.Header.Set("Authorization", "Bearer "+accessToken)
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("check Discord guild membership: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return ErrDiscordGuildMembershipRequired
+	}
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("Discord guild membership request returned %s", response.Status)
+	}
+	return nil
 }
 
 func ValidReturnPath(path string) string {
