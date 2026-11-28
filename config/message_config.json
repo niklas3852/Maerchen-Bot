@@ -79,6 +79,7 @@
     "intake": {
       "welcome": "🎄 Schön, dass du etwas für unser Märchenland mitbringen möchtest! Mit „Neue Einsendung“ führen wir dich ganz entspannt Schritt für Schritt durch alles. ✨",
       "startHint": "🎁 Los geht's: Klicke auf „Neue Einsendung“ und verrate uns zuerst den Titel deines Beitrags.",
+      "portalEnabledHint": "🎁 Neue Einsendungen entstehen jetzt in deinem persönlichen Märchenland: {{portalUrl}}\n\nDort kannst du mehrere Ideen sammeln, Dateien hochladen und alles vor dem Einsenden in Ruhe prüfen. Bestehende Discord-Entwürfe bleiben natürlich hier für dich erhalten. 🧡",
       "titleLegacyInvalid": "⚠️ Fast geschafft! Für diesen Entwurf fehlt noch ein Titel mit höchstens 180 Zeichen.",
       "inReviewHint": "📨 Deine Einsendung ist schon auf dem Weg zum Team. In „Meine Einsendungen“ kannst du jederzeit nachsehen, was gerade passiert. ✨",
       "tooManyFiles": "⚠️ Für eine Einsendung sind bis zu {{maxFiles}} Dateien vorgesehen. Such dir einfach deine liebsten aus. 🧡",

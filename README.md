@@ -26,7 +26,7 @@ Die gestalterischen Regeln und Entscheidungen stehen in [`web/DESIGN.md`](web/DE
 
 ## So funktioniert es
 
-1. Eine Person schreibt dem Bot privat und klickt auf „Neue Einsendung“.
+1. Eine Person erstellt ihre Einsendung im Webportal; während der Übergangsphase bleibt der bisherige private Discord-Einstieg als Fallback aktiv.
 2. Ein kleines Formular fragt nach Titel und optional schon nach dem ersten Text.
 3. Danach können Texte, Bilder und PDFs in Ruhe nachgeschickt werden. Die Entwurfsübersicht zeigt jederzeit, was schon drin ist.
 4. Vor dem Abschicken gibt es eine Vorschau. Erst mit „Jetzt einsenden“ landet der Beitrag im privaten Moderationschannel.
@@ -45,6 +45,10 @@ Im privaten Chat führen die Buttons durch den normalen Ablauf. Die Befehle blei
 | !abbrechen | Einen noch nicht abgeschickten Entwurf löschen |
 
 Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht. Ein offener Entwurf lässt sich direkt umbenennen, ergänzen, in der Vorschau prüfen oder verwerfen.
+
+### Behutsame Portal-Umschaltung
+
+`PORTAL_INTAKE_ENABLED=false` lässt den bisherigen privaten Discord-Einstieg unverändert. Erst mit `PORTAL_INTAKE_ENABLED=true` und einer HTTPS-`PORTAL_PUBLIC_URL` verweist ein neuer `!start`-, `/start`- oder Home-Start auf das persönliche Webportal. Bereits vorhandene Discord-DM-Entwürfe bleiben dabei vollständig bearbeitbar und können über den bekannten Ablauf abgeschlossen werden. Moderation, Direktnachrichten und Veröffentlichung laufen in beiden Fällen unverändert in Discord.
 
 Die Befehle mit / werden einmalig beim Einrichten bei Discord registriert. Danach erscheinen sie im privaten Chat ganz normal in der Befehlsauswahl.
 

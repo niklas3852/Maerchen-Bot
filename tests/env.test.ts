@@ -50,3 +50,34 @@ describe('object storage encryption configuration', () => {
     expect(() => loadConfig(environment({ DAILY_LIMIT_BYPASS_USER_IDS: 'not-a-discord-id' }))).toThrow();
   });
 });
+
+describe('portal intake rollout configuration', () => {
+  it('keeps the legacy Discord-DM intake as the default', () => {
+    const config = loadConfig(environment());
+
+    expect(config.portalIntakeEnabled).toBe(false);
+    expect(config.portalPublicUrl).toBeUndefined();
+  });
+
+  it('requires a public portal URL before redirecting fresh DM starts', () => {
+    expect(() => loadConfig(environment({ PORTAL_INTAKE_ENABLED: 'true' }))).toThrow('PORTAL_PUBLIC_URL');
+  });
+
+  it('requires HTTPS for the enabled production portal', () => {
+    expect(() => loadConfig(environment({
+      NODE_ENV: 'production',
+      PORTAL_INTAKE_ENABLED: 'true',
+      PORTAL_PUBLIC_URL: 'http://portal.example.test'
+    }))).toThrow('HTTPS');
+  });
+
+  it('accepts an HTTPS portal URL for a staged rollout', () => {
+    const config = loadConfig(environment({
+      PORTAL_INTAKE_ENABLED: 'true',
+      PORTAL_PUBLIC_URL: 'https://portal.example.test'
+    }));
+
+    expect(config.portalIntakeEnabled).toBe(true);
+    expect(config.portalPublicUrl).toBe('https://portal.example.test');
+  });
+});

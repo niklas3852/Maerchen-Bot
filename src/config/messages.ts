@@ -73,6 +73,7 @@ export const messageConfigSchema = z.object({
     intake: z.object({
       welcome: text,
       startHint: text,
+      portalEnabledHint: text,
       titleLegacyInvalid: text,
       inReviewHint: text,
       tooManyFiles: text,

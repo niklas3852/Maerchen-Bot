@@ -64,14 +64,14 @@ function workerHarness(initial: SubmissionDetail) {
   const repository = {
     getDetail: vi.fn(async () => current),
     recordModerationMessage: vi.fn(async () => {
-      current = detailWith({ moderationMessageId: 'moderation-message-1' });
+      current = { ...current, moderationMessageId: 'moderation-message-1' };
     }),
     markPublishing: vi.fn(async () => {
-      current = detailWith({ status: 'PUBLISHING' });
+      current = { ...current, status: 'PUBLISHING' };
       return current;
     }),
     markPublished: vi.fn(async () => {
-      current = detailWith({ status: 'PUBLISHED', publicMessageId: 'public-message-1' });
+      current = { ...current, status: 'PUBLISHED', publicMessageId: 'public-message-1' };
     })
   } as unknown as SubmissionRepository;
   const storage = {
@@ -140,5 +140,34 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.directMessages).toEqual([
       expect.objectContaining({ content: expect.stringContaining('Dieses Mal wird sie leider nicht veröffentlicht') })
     ]);
+  });
+
+  it('behandelt Portal-Einsendungen in Moderation, Annahme und Ablehnung exakt wie Discord-DM-Einsendungen', async () => {
+    const legacy = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null }));
+    const portalDetail = detailWith({
+      origin: 'WEB_PORTAL',
+      status: 'IN_REVIEW',
+      moderationMessageId: null,
+      parts: baselineSubmission.parts.map((part) => ({ ...part, origin: 'WEB_PORTAL', sourceId: 'web:' + part.id })),
+      attachments: baselineSubmission.attachments.map((attachment) => ({ ...attachment, origin: 'WEB_PORTAL', sourceId: 'web:' + attachment.id }))
+    });
+    const portal = workerHarness(portalDetail);
+
+    await legacy.dispatch(job('SEND_MODERATION_CARD'));
+    await portal.dispatch(job('SEND_MODERATION_CARD'));
+
+    expect(portal.moderationMessages[0]).toEqual(legacy.moderationMessages[0]);
+
+    const approved = workerHarness({ ...portalDetail, status: 'APPROVED' });
+    await approved.dispatch(job('PUBLISH_SUBMISSION'));
+    expect(approved.publicMessages).toHaveLength(1);
+    expect(approved.publicMessages[0]?.files).toEqual(legacy.moderationMessages[0]?.files);
+    expect(approved.publicMessages[0]?.embeds?.[0]?.toJSON().title).toBe('🎄 Die kleine Laterne im Schnee');
+    expect(approved.directMessages[0]?.content).toContain('Deine Einsendung wurde veröffentlicht');
+
+    const rejected = workerHarness({ ...portalDetail, status: 'REJECTED' });
+    await rejected.dispatch(job('NOTIFY_REJECTION'));
+    expect(rejected.publicMessages).toHaveLength(0);
+    expect(rejected.directMessages[0]?.content).toContain('Dieses Mal wird sie leider nicht veröffentlicht');
   });
 });

@@ -29,6 +29,7 @@ import {
 } from '../../utils/interaction-id.js';
 import { clearDirectMessagePanel, renderDirectMessagePanel } from './direct-message-panel.js';
 import { handleDirectCommand, helpMessage, historyMessage, historyPageSize } from './history.js';
+import { portalIntakeHint } from './portal-link.js';
 
 export interface IntakeDependencies {
   config: Pick<
@@ -40,6 +41,8 @@ export interface IntakeDependencies {
     | 'maxSubmissionsPerDay'
     | 'dailyLimitBypassUserIds'
     | 'maxDmMessagesPerMinute'
+    | 'portalIntakeEnabled'
+    | 'portalPublicUrl'
   >;
   repository: SubmissionRepository;
   attachments: AttachmentService;
@@ -238,7 +241,9 @@ export async function handleDirectMessage(message: Message, dependencies: Intake
   if (!draft) {
     await showHomePanel(
       message,
-        isStartCommand(text) ? messages.content.intake.startHint : welcomeText(),
+      dependencies.config.portalIntakeEnabled
+        ? portalIntakeHint(dependencies.config)
+        : isStartCommand(text) ? messages.content.intake.startHint : welcomeText(),
       dependencies
     );
     return;
@@ -353,6 +358,9 @@ export async function handleIntakeButton(
             dependencies.config.interactionSigningSecret
           )
         );
+      } else if (dependencies.config.portalIntakeEnabled) {
+        await interaction.deferUpdate();
+        await interaction.editReply(intakeHomeMessage(portalIntakeHint(dependencies.config)));
       } else {
         await interaction.showModal(createStartModal(interaction.user.id, dependencies.config.interactionSigningSecret));
       }
@@ -564,6 +572,11 @@ export async function handleIntakeModal(
   const payload = parseIntakeModalId(interaction.customId, dependencies.config.interactionSigningSecret);
   if (!payload || payload.authorId !== interaction.user.id) {
     await interaction.editReply(messages.content.intake.modalInvalid);
+    return true;
+  }
+
+  if (payload.action === 'create' && dependencies.config.portalIntakeEnabled) {
+    await interaction.editReply(portalIntakeHint(dependencies.config));
     return true;
   }
 

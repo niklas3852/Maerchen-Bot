@@ -48,7 +48,9 @@ const scalarSchema = z.object({
   clamavHost: z.string().min(1),
   clamavPort: z.number().int().min(1).max(65_535).default(3310),
   clamavRequired: z.boolean(),
-  healthPort: z.number().int().min(1).max(65_535).default(3000)
+  healthPort: z.number().int().min(1).max(65_535).default(3000),
+  portalIntakeEnabled: z.boolean().default(false),
+  portalPublicUrl: z.string().url().optional()
 });
 
 export type AppConfig = z.infer<typeof scalarSchema> & {
@@ -106,8 +108,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     clamavHost: source.CLAMAV_HOST ?? 'clamav',
     clamavPort: integer(source.CLAMAV_PORT, 3310),
     clamavRequired: bool(source.CLAMAV_REQUIRED, true),
-    healthPort: integer(source.HEALTH_PORT, 3000)
+    healthPort: integer(source.HEALTH_PORT, 3000),
+    portalIntakeEnabled: bool(source.PORTAL_INTAKE_ENABLED, false),
+    portalPublicUrl: source.PORTAL_PUBLIC_URL || undefined
   });
+
+  if (parsed.portalIntakeEnabled && !parsed.portalPublicUrl) {
+    throw new Error('PORTAL_PUBLIC_URL is required when PORTAL_INTAKE_ENABLED is true');
+  }
+  if (parsed.nodeEnv === 'production' && parsed.portalIntakeEnabled && !parsed.portalPublicUrl?.startsWith('https://')) {
+    throw new Error('PORTAL_PUBLIC_URL must use HTTPS when PORTAL_INTAKE_ENABLED is true in production');
+  }
 
   return {
     ...parsed,

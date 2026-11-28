@@ -32,6 +32,8 @@ x-bot-environment: &bot-environment
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
   CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
   HEALTH_PORT: 3000
+  PORTAL_INTAKE_ENABLED: ${PORTAL_INTAKE_ENABLED:-false}
+  PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-}
 
 x-bot-secrets: &bot-secrets
   - database_url
