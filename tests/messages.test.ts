@@ -12,6 +12,7 @@ const submission: SubmissionDetail = {
   guildId: '123456789',
   authorId: '987654321',
   authorTag: 'Marmeladenoma',
+  origin: 'DISCORD_DM',
   title: 'Ein Wintermärchen',
   status: 'DRAFT',
   draftStage: 'CONTENT',
@@ -27,6 +28,8 @@ const submission: SubmissionDetail = {
       id: 'e5ef87c6-4b07-40cf-8b01-2c580d93fd6a',
       submissionId: '9b51dc8e-d49f-4c8d-b817-e8497dd2dfe4',
       discordMessageId: '123',
+      origin: 'DISCORD_DM',
+      sourceId: '123',
       content: 'Es war einmal ein langer, aber gut lesbarer Text. '.repeat(90),
       ordinal: 1,
       createdAt: new Date('2026-11-28T12:00:00.000Z')

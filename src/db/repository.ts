@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
 import type { Submission, SubmissionAttachment, SubmissionDetail, SubmissionPart } from '../domain/submission.js';
-import type { DraftStage, JobType, SubmissionStatus } from '../domain/submission.js';
+import type { DraftStage, JobType, SubmissionOrigin, SubmissionStatus } from '../domain/submission.js';
 import { formatMessage, messages } from '../config/messages.js';
 import { ConflictError, UserFacingError } from '../domain/errors.js';
 import { Database } from './database.js';
@@ -14,6 +14,7 @@ type SubmissionRow = {
   guild_id: string;
   author_id: string;
   author_tag: string;
+  origin: string;
   title: string | null;
   status: string;
   draft_stage: string;
@@ -30,6 +31,8 @@ type PartRow = {
   id: string;
   submission_id: string;
   discord_message_id: string;
+  origin: string;
+  source_id: string;
   content: string;
   ordinal: number;
   created_at: Date;
@@ -39,6 +42,8 @@ type AttachmentRow = {
   id: string;
   submission_id: string;
   source_message_id: string;
+  origin: string;
+  source_id: string;
   original_name: string;
   safe_name: string;
   declared_mime: string | null;
@@ -110,6 +115,7 @@ const submissionColumns = [
   'guild_id',
   'author_id',
   'author_tag',
+  'origin',
   'title',
   'status',
   'draft_stage',
@@ -129,6 +135,7 @@ function submissionFromRow(row: SubmissionRow): Submission {
     guildId: row.guild_id,
     authorId: row.author_id,
     authorTag: row.author_tag,
+    origin: row.origin as SubmissionOrigin,
     title: row.title,
     status: row.status as SubmissionStatus,
     draftStage: row.draft_stage as DraftStage,
@@ -147,6 +154,8 @@ function partFromRow(row: PartRow): SubmissionPart {
     id: row.id,
     submissionId: row.submission_id,
     discordMessageId: row.discord_message_id,
+    origin: row.origin as SubmissionOrigin,
+    sourceId: row.source_id,
     content: row.content,
     ordinal: row.ordinal,
     createdAt: row.created_at
@@ -158,6 +167,8 @@ function attachmentFromRow(row: AttachmentRow): SubmissionAttachment {
     id: row.id,
     submissionId: row.submission_id,
     sourceMessageId: row.source_message_id,
+    origin: row.origin as SubmissionOrigin,
+    sourceId: row.source_id,
     originalName: row.original_name,
     safeName: row.safe_name,
     declaredMime: row.declared_mime,
@@ -192,7 +203,7 @@ export class SubmissionRepository {
     return this.database.transaction(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 1))', [input.authorId]);
       const existing = await client.query<SubmissionRow>(
-        'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
+        'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND origin = 'DISCORD_DM' AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
         [input.authorId]
       );
       if (existing.rowCount === 1) {
@@ -201,7 +212,7 @@ export class SubmissionRepository {
 
       if (!bypassesDailySubmissionLimit(input.authorId, input.dailyLimitBypassUserIds)) {
         const today = await client.query<{ count: string }>(
-          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
+          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND origin = 'DISCORD_DM' AND created_at >= date_trunc('day', NOW())",
           [input.authorId]
         );
         if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
@@ -210,7 +221,7 @@ export class SubmissionRepository {
       }
 
       const created = await client.query<SubmissionRow>(
-        "INSERT INTO submissions (id, reference, guild_id, author_id, author_tag) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (author_id) WHERE status = 'DRAFT' DO UPDATE SET author_tag = EXCLUDED.author_tag, updated_at = NOW() RETURNING " + submissionColumns,
+        "INSERT INTO submissions (id, reference, guild_id, author_id, author_tag, origin) VALUES ($1, $2, $3, $4, $5, 'DISCORD_DM') RETURNING " + submissionColumns,
         [randomUUID(), reference(), input.guildId, input.authorId, input.authorTag]
       );
       const submission = submissionFromRow(created.rows[0]!);
@@ -236,7 +247,7 @@ export class SubmissionRepository {
         throw new UserFacingError(messages.content.errors.submissionTooLong);
       }
       const existing = await client.query<SubmissionRow>(
-        'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+        'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND origin = 'DISCORD_DM' AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
         [input.authorId]
       );
       if (existing.rowCount === 1) {
@@ -252,7 +263,7 @@ export class SubmissionRepository {
         const submission = submissionFromRow(resumed.rows[0]!);
         if (input.content) {
           await client.query(
-            'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, 1) ON CONFLICT (discord_message_id) DO NOTHING',
+            "INSERT INTO submission_parts (id, submission_id, discord_message_id, source_id, origin, content, ordinal) VALUES ($1, $2, $3, $3, 'DISCORD_DM', $4, 1) ON CONFLICT (discord_message_id) DO NOTHING",
             [randomUUID(), submission.id, input.interactionId, input.content]
           );
         }
@@ -264,7 +275,7 @@ export class SubmissionRepository {
 
       if (!bypassesDailySubmissionLimit(input.authorId, input.dailyLimitBypassUserIds)) {
         const today = await client.query<{ count: string }>(
-          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND created_at >= date_trunc('day', NOW())",
+          "SELECT COUNT(*)::text AS count FROM submissions WHERE author_id = $1 AND origin = 'DISCORD_DM' AND created_at >= date_trunc('day', NOW())",
           [input.authorId]
         );
         if (Number(today.rows[0]?.count ?? 0) >= input.dailyLimit) {
@@ -273,7 +284,7 @@ export class SubmissionRepository {
       }
 
       const created = await client.query<SubmissionRow>(
-        "INSERT INTO submissions (id, reference, guild_id, author_id, author_tag, title, draft_stage) VALUES ($1, $2, $3, $4, $5, $6, 'CONTENT') RETURNING " + submissionColumns,
+        "INSERT INTO submissions (id, reference, guild_id, author_id, author_tag, title, draft_stage, origin) VALUES ($1, $2, $3, $4, $5, $6, 'CONTENT', 'DISCORD_DM') RETURNING " + submissionColumns,
         [randomUUID(), reference(), input.guildId, input.authorId, input.authorTag, input.title]
       );
       const submission = submissionFromRow(created.rows[0]!);
@@ -281,7 +292,7 @@ export class SubmissionRepository {
 
       if (input.content) {
         await client.query(
-          'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, 1)',
+          "INSERT INTO submission_parts (id, submission_id, discord_message_id, source_id, origin, content, ordinal) VALUES ($1, $2, $3, $3, 'DISCORD_DM', $4, 1)",
           [randomUUID(), submission.id, input.interactionId, input.content]
         );
         await this.audit(client, submission.id, 'USER', input.authorId, 'CONTENT_ADDED', {
@@ -297,7 +308,7 @@ export class SubmissionRepository {
 
   async getOpenDraft(authorId: string): Promise<Submission | null> {
     const result = await this.database.pool.query<SubmissionRow>(
-      'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
+      'SELECT ' + submissionColumns + " FROM submissions WHERE author_id = $1 AND origin = 'DISCORD_DM' AND status = 'DRAFT' ORDER BY created_at DESC LIMIT 1",
       [authorId]
     );
     return result.rowCount === 1 ? submissionFromRow(result.rows[0]!) : null;
@@ -477,13 +488,13 @@ export class SubmissionRepository {
       }
 
       await client.query(
-        'INSERT INTO submission_parts (id, submission_id, discord_message_id, content, ordinal) VALUES ($1, $2, $3, $4, $5)',
+        "INSERT INTO submission_parts (id, submission_id, discord_message_id, source_id, origin, content, ordinal) VALUES ($1, $2, $3, $3, 'DISCORD_DM', $4, $5)",
         [randomUUID(), submissionId, discordMessageId, content, aggregate.ordinal + 1]
       );
 
       for (const attachment of attachments) {
         await client.query(
-          "INSERT INTO attachments (id, submission_id, source_message_id, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'CLEAN')",
+          "INSERT INTO attachments (id, submission_id, source_message_id, source_id, origin, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status) VALUES ($1, $2, $3, $3, 'DISCORD_DM', $4, $5, $6, $7, $8, $9, $10, 'CLEAN')",
           [
             randomUUID(),
             submissionId,
@@ -510,7 +521,7 @@ export class SubmissionRepository {
 
   async listEditableTextParts(submissionId: string, authorId: string): Promise<SubmissionPart[]> {
     const result = await this.database.pool.query<PartRow>(
-      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.submission_id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> '' ORDER BY parts.ordinal",
+      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.origin, parts.source_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.submission_id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> '' ORDER BY parts.ordinal",
       [submissionId, authorId]
     );
     return result.rows.map(partFromRow);
@@ -518,7 +529,7 @@ export class SubmissionRepository {
 
   async getEditableTextPart(authorId: string, partId: string): Promise<SubmissionPart | null> {
     const result = await this.database.pool.query<PartRow>(
-      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> ''",
+      "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.origin, parts.source_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' AND btrim(parts.content) <> ''",
       [partId, authorId]
     );
     return result.rowCount === 1 ? partFromRow(result.rows[0]!) : null;
@@ -532,7 +543,7 @@ export class SubmissionRepository {
   ): Promise<void> {
     await this.database.transaction(async (client) => {
       const partResult = await client.query<PartRow>(
-        "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' FOR UPDATE OF parts, submissions",
+        "SELECT parts.id, parts.submission_id, parts.discord_message_id, parts.origin, parts.source_id, parts.content, parts.ordinal, parts.created_at FROM submission_parts AS parts INNER JOIN submissions AS submissions ON submissions.id = parts.submission_id WHERE parts.id = $1 AND submissions.author_id = $2 AND submissions.status = 'DRAFT' AND submissions.draft_stage = 'CONTENT' FOR UPDATE OF parts, submissions",
         [partId, authorId]
       );
       if (partResult.rowCount !== 1) {
@@ -620,11 +631,11 @@ export class SubmissionRepository {
 
     const [parts, attachments] = await Promise.all([
       this.database.pool.query<PartRow>(
-        'SELECT id, submission_id, discord_message_id, content, ordinal, created_at FROM submission_parts WHERE submission_id = $1 ORDER BY ordinal',
+        'SELECT id, submission_id, discord_message_id, origin, source_id, content, ordinal, created_at FROM submission_parts WHERE submission_id = $1 ORDER BY ordinal',
         [submissionId]
       ),
       this.database.pool.query<AttachmentRow>(
-        'SELECT id, submission_id, source_message_id, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status, created_at FROM attachments WHERE submission_id = $1 ORDER BY created_at',
+        'SELECT id, submission_id, source_message_id, origin, source_id, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status, created_at FROM attachments WHERE submission_id = $1 ORDER BY created_at',
         [submissionId]
       )
     ]);

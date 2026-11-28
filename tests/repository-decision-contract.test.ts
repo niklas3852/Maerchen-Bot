@@ -14,6 +14,7 @@ function row(status: Submission['status']) {
     guild_id: baselineSubmission.guildId,
     author_id: baselineSubmission.authorId,
     author_tag: baselineSubmission.authorTag,
+    origin: baselineSubmission.origin,
     title: baselineSubmission.title,
     status,
     draft_stage: baselineSubmission.draftStage,

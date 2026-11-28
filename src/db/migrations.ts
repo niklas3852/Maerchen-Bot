@@ -48,5 +48,32 @@ export const migrations: Migration[] = [
       'CREATE TABLE direct_message_panels (author_id TEXT PRIMARY KEY, message_id TEXT NOT NULL, submission_id UUID REFERENCES submissions(id) ON DELETE SET NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());',
       'CREATE UNIQUE INDEX direct_message_panels_submission_idx ON direct_message_panels (submission_id) WHERE submission_id IS NOT NULL;'
     ].join('\n')
+  },
+  {
+    id: '005_web_portal_foundation',
+    sql: [
+      'DROP INDEX IF EXISTS submissions_one_open_draft_per_author_idx;',
+      "ALTER TABLE submissions ADD COLUMN origin TEXT NOT NULL DEFAULT 'DISCORD_DM' CHECK (origin IN ('DISCORD_DM', 'WEB_PORTAL'));",
+      "CREATE INDEX submissions_author_origin_open_idx ON submissions (author_id, origin, created_at DESC) WHERE status = 'DRAFT';",
+      "ALTER TABLE submission_parts ADD COLUMN origin TEXT NOT NULL DEFAULT 'DISCORD_DM' CHECK (origin IN ('DISCORD_DM', 'WEB_PORTAL'));",
+      'ALTER TABLE submission_parts ADD COLUMN source_id TEXT;',
+      'UPDATE submission_parts SET source_id = discord_message_id WHERE source_id IS NULL;',
+      'ALTER TABLE submission_parts ALTER COLUMN source_id SET NOT NULL;',
+      'CREATE UNIQUE INDEX submission_parts_source_id_idx ON submission_parts (source_id);',
+      "ALTER TABLE attachments ADD COLUMN origin TEXT NOT NULL DEFAULT 'DISCORD_DM' CHECK (origin IN ('DISCORD_DM', 'WEB_PORTAL'));",
+      'ALTER TABLE attachments ADD COLUMN source_id TEXT;',
+      'UPDATE attachments SET source_id = source_message_id WHERE source_id IS NULL;',
+      'ALTER TABLE attachments ALTER COLUMN source_id SET NOT NULL;',
+      'CREATE INDEX attachments_source_id_idx ON attachments (source_id);',
+      'CREATE TABLE web_sessions (session_hash TEXT PRIMARY KEY, author_id TEXT NOT NULL, author_tag TEXT NOT NULL, avatar_url TEXT, csrf_token TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK (expires_at > created_at));',
+      'CREATE INDEX web_sessions_author_idx ON web_sessions (author_id, expires_at DESC);',
+      'CREATE INDEX web_sessions_expiry_idx ON web_sessions (expires_at);',
+      'CREATE TABLE oauth_login_attempts (state_hash TEXT PRIMARY KEY, pkce_verifier TEXT NOT NULL, return_path TEXT NOT NULL DEFAULT \'/\', expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK (return_path LIKE \'/%\'), CHECK (expires_at > created_at));',
+      'CREATE INDEX oauth_login_attempts_expiry_idx ON oauth_login_attempts (expires_at);',
+      "CREATE TABLE portal_uploads (id UUID PRIMARY KEY, submission_id UUID NOT NULL REFERENCES submissions(id) ON DELETE CASCADE, attachment_id UUID REFERENCES attachments(id) ON DELETE SET NULL, storage_key TEXT NOT NULL UNIQUE, original_name TEXT NOT NULL, detected_mime TEXT, size_bytes BIGINT CHECK (size_bytes > 0), sha256 TEXT, scan_status TEXT NOT NULL CHECK (scan_status IN ('PENDING', 'CLEAN', 'REJECTED', 'FAILED')), expires_at TIMESTAMPTZ NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), CHECK ((scan_status = 'CLEAN') = (attachment_id IS NOT NULL)));",
+      'CREATE INDEX portal_uploads_submission_idx ON portal_uploads (submission_id, created_at);',
+      'CREATE INDEX portal_uploads_expiry_idx ON portal_uploads (expires_at) WHERE attachment_id IS NULL;',
+      'REVOKE ALL ON TABLE web_sessions, oauth_login_attempts, portal_uploads FROM PUBLIC;'
+    ].join('\n')
   }
 ];
