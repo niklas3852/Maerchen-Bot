@@ -17,6 +17,7 @@ export type SubmissionOrigin = (typeof submissionOrigins)[number];
 export type JobType =
   | 'SEND_MODERATION_CARD'
   | 'PUBLISH_SUBMISSION'
+  | 'NOTIFY_SUBMITTED'
   | 'NOTIFY_REJECTION'
   | 'PURGE_CANCELLED_CONTENT';
 

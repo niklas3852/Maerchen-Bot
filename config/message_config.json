@@ -5,53 +5,11 @@
     "green": "#22C55E",
     "red": "#EF4444"
   },
-  "commands": {
-    "start": { "name": "start", "description": "Mit einer neuen Einsendung loslegen 🎁", "directAliases": ["!start", "/start", "start", "!einsenden", "/einsenden", "einsenden"] },
-    "help": { "name": "hilfe", "description": "Hilfe für deine Einsendung anzeigen ✨", "directAliases": ["!hilfe", "/hilfe"] },
-    "helpEnglish": { "name": "help", "description": "Help and available commands", "directAliases": ["!help", "/help"] },
-    "history": { "name": "einsendungen", "description": "Deine Einsendungen und ihren Stand ansehen 📚", "directAliases": ["!einsendungen", "/einsendungen", "!meine-einsendungen", "/meine-einsendungen"] },
-    "cancel": { "name": "abbrechen", "description": "Deinen aktuellen Entwurf verwerfen 🗑️", "directAliases": ["!abbrechen", "/abbrechen", "abbrechen", "!cancel", "/cancel", "cancel"] }
-  },
   "buttons": {
-    "home": {
-      "start": { "label": "Neue Einsendung", "emoji": "🎁", "style": "secondary" },
-      "history": { "label": "Meine Einsendungen", "emoji": "📚", "style": "secondary" },
-      "help": { "label": "So geht's", "emoji": "✨", "style": "secondary" }
-    },
-    "history": {
-      "previous": { "label": "Zurück", "emoji": "◀️", "style": "secondary" },
-      "next": { "label": "Weiter", "emoji": "▶️", "style": "secondary" }
-    },
     "moderation": {
       "approve": { "label": "Annehmen", "emoji": "✅", "style": "success" },
       "reject": { "label": "Ablehnen", "emoji": "❌", "style": "danger" }
-    },
-    "draft": {
-      "rename": { "label": "Titel ändern", "emoji": "✏️", "style": "secondary" },
-      "addText": { "label": "Text dazuschreiben", "emoji": "📝", "style": "secondary" },
-      "editText": { "label": "Text anpassen", "emoji": "🖊️", "style": "secondary" },
-      "addFiles": { "label": "Bilder & Dateien", "emoji": "📎", "style": "secondary" },
-      "preview": { "label": "Alles anschauen", "emoji": "👀", "style": "secondary" },
-      "cancel": { "label": "Entwurf verwerfen", "emoji": "🗑️", "style": "danger" },
-      "back": { "label": "Weiter bearbeiten", "emoji": "◀️", "style": "secondary" },
-      "submit": { "label": "An das Team senden", "emoji": "📨", "style": "success" }
     }
-  },
-  "modals": {
-    "start": {
-      "title": "🎁 Deine neue Einsendung",
-      "titleField": { "label": "Wie heißt dein Beitrag?", "placeholder": "Zum Beispiel: Das kleine Schneemärchen" },
-      "contentField": { "label": "Dein erster Text (wenn du magst)", "placeholder": "Du kannst ganz in Ruhe schreiben und später weitere Teile ergänzen." }
-    },
-    "rename": {
-      "title": "✏️ Titel ändern",
-      "titleField": { "label": "Dein neuer Titel", "placeholder": "Wie soll dein Beitrag jetzt heißen?" }
-    },
-    "addText": {
-      "title": "📝 Text dazuschreiben",
-      "contentField": { "label": "Dein nächster Abschnitt", "placeholder": "Schreib einfach weiter – du kannst jederzeit noch etwas ergänzen." }
-    },
-    "editText": { "title": "🖊️ Text anpassen", "contentField": "Dein Text" }
   },
   "content": {
     "submission": {
@@ -59,86 +17,13 @@
       "publicFallbackTitle": "Ein Adventsgruß für euch",
       "attachmentOne": "Datei",
       "attachmentMany": "Dateien",
-      "textPartOne": "Textabschnitt",
-      "textPartMany": "Textabschnitte",
       "textField": "📖 Text",
       "textContinuationField": "📖 Text · Fortsetzung {{number}}",
       "truncatedField": "📝 Hinweis",
       "truncatedDescription": "Dieser Ausschnitt ist hier gekürzt – die vollständige Einsendung ist natürlich sicher gespeichert. ✨",
       "attachmentsField": "📎 Anhänge",
       "attachmentsOnly": "Zu dieser Einsendung gehören Bilder oder Dateien. 📎",
-      "attachmentBullet": "•",
-      "ellipsis": "…",
-      "unnamedAttachment": "Ein kleiner Anhang",
-      "purgedAuthor": "Gelöschte Einsendung"
-    },
-    "home": {
-      "title": "📮 Willkommen im Märchenland",
-      "footer": "🧡 Alles bleibt privat, bis du deinen Beitrag selbst an unser Team schickst."
-    },
-    "intake": {
-      "welcome": "🎄 Schön, dass du etwas für unser Märchenland mitbringen möchtest! Mit „Neue Einsendung“ führen wir dich ganz entspannt Schritt für Schritt durch alles. ✨",
-      "startHint": "🎁 Los geht's: Klicke auf „Neue Einsendung“ und verrate uns zuerst den Titel deines Beitrags.",
-      "portalEnabledHint": "🎁 Neue Einsendungen entstehen jetzt in deinem persönlichen Märchenland: {{portalUrl}}\n\nDort kannst du mehrere Ideen sammeln, Dateien hochladen und alles vor dem Einsenden in Ruhe prüfen. Bestehende Discord-Entwürfe bleiben natürlich hier für dich erhalten. 🧡",
-      "titleLegacyInvalid": "⚠️ Fast geschafft! Für diesen Entwurf fehlt noch ein Titel mit höchstens 180 Zeichen.",
-      "inReviewHint": "📨 Deine Einsendung ist schon auf dem Weg zum Team. In „Meine Einsendungen“ kannst du jederzeit nachsehen, was gerade passiert. ✨",
-      "tooManyFiles": "⚠️ Für eine Einsendung sind bis zu {{maxFiles}} Dateien vorgesehen. Such dir einfach deine liebsten aus. 🧡",
-      "attachmentPrompt": "📎 Jetzt kannst du Bilder oder PDFs einfach als normale Nachricht hier in den Chat schicken. Wir hängen sie sicher an deinen Entwurf an. ✨",
-      "dashboard": {
-        "title": "🧡 Dein kleiner Entwurf",
-        "description": "Hier wächst deine Einsendung in aller Ruhe. Sie bleibt nur bei dir, bis du sie selbst an unser Team schickst. ✨",
-        "descriptionWithNotice": "{{notice}}\n\nHier wächst deine Einsendung in aller Ruhe. Sie bleibt nur bei dir, bis du sie selbst an unser Team schickst. ✨",
-        "titleField": "✏️ Titel",
-        "contentField": "📦 Inhalt",
-        "contentValue": "{{textParts}} {{textLabel}} · {{attachments}} {{attachmentLabel}}",
-        "nextField": "✨ Nächster Schritt",
-        "nextValue": "Ergänze noch etwas, hänge Bilder an oder schau dir alles in Ruhe an. 📝",
-        "footer": "💡 Ein Blick in die Vorschau – und erst dann geht dein Beitrag auf Reise."
-      },
-      "preview": {
-        "title": "👀 Vorschau · {{title}}",
-        "description": "So sieht dein Beitrag für unser Team aus. Nimm dir gern noch einen Moment – du kannst jederzeit zurück und etwas ändern. ✨",
-        "footer": "📨 Erst mit dem grünen Button schickst du deine Einsendung wirklich los."
-      },
-      "textEditor": {
-        "title": "🖊️ Deinen Text anpassen",
-        "description": "Welchen Abschnitt möchtest du noch einmal in Ruhe anschauen?",
-        "selectorPlaceholder": "Abschnitt auswählen",
-        "optionLabel": "Abschnitt {{ordinal}} · {{excerpt}}",
-        "optionDescription": "{{characters}} Zeichen"
-      },
-      "draftUnavailable": "🌙 Dieser Entwurf ist gerade nicht mehr offen. In „Meine Einsendungen“ findest du jederzeit den aktuellen Stand. ✨",
-      "noEditableText": "📝 Hier gibt es noch keinen Text zum Bearbeiten. Schreib einfach erst einen kleinen Abschnitt dazu.",
-      "submittedForReview": "🎁 **Vielen Dank für deine Einsendung!** Unser Team schaut sie sich jetzt in Ruhe an. Wir drücken die Daumen und wünschen dir eine wundervolle Adventszeit! ⛄️✨",
-      "actionInvalid": "⚠️ Diese Aktion ist nicht mehr aktuell. Öffne deinen Entwurf einfach noch einmal, dann geht es weiter.",
-      "textSelectInvalid": "⚠️ Diese Textauswahl ist nicht mehr aktuell. Versuch es bitte noch einmal über deinen Entwurf.",
-      "textNoLongerEditable": "🌙 Dieser Abschnitt lässt sich gerade nicht mehr bearbeiten. Öffne deinen Entwurf bitte noch einmal.",
-      "modalInvalid": "⚠️ Dieses Formular ist nicht mehr aktuell. Kein Problem – öffne es einfach noch einmal.",
-      "textInvalid": "📝 Bitte schreib einen Text mit höchstens 4.000 Zeichen hinein.",
-      "titleInvalid": "✏️ Bitte gib deinem Beitrag einen Titel mit höchstens 180 Zeichen.",
-      "draftMissing": "🌙 Deinen Entwurf konnten wir gerade nicht mehr finden. Öffne bitte deine Übersicht noch einmal.",
-      "privateChatMissing": "⚠️ Den privaten Chat konnten wir gerade nicht erreichen. Versuch es bitte noch einmal.",
-      "existingDraftNotice": "🧡 Du hast schon einen offenen Entwurf – wunderbar, hier kannst du direkt weitermachen."
-    },
-    "history": {
-      "title": "📚 Deine kleinen und großen Ideen",
-      "emptyDescription": "Hier ist noch ganz viel Platz für deine erste Einsendung. Wenn du magst, legen wir gleich los! 🎁✨",
-      "footer": "📖 Seite {{page}} von {{totalPages}} · {{total}} Einsendungen",
-      "entry": "**{{reference}}** — {{status}}\n{{title}}\n{{date}}",
-      "helpTitle": "✨ Gemeinsam geht alles leichter",
-      "helpDescription": "🎁 **Neue Einsendung** — hier beginnt dein Beitrag\n📚 **!einsendungen** oder **/einsendungen** — schau nach deinen Ideen\n✨ **!hilfe** oder **/help** — diese kleine Übersicht\n🗑️ **!abbrechen** — einen Entwurf verwerfen, der doch nicht passt",
-      "helpFooter": "🧡 Erst ein Titel, dann darfst du Texte, Bilder und PDFs in Ruhe ergänzen.",
-      "status": {
-        "DRAFT": "📝 Noch dein Entwurf",
-        "IN_REVIEW": "🕐 Unser Team schaut gerade hinein",
-        "APPROVED": "✅ Hurra – Veröffentlichung wird vorbereitet",
-        "REJECTED": "🌙 Dieses Mal nicht veröffentlicht",
-        "PUBLISHING": "📨 Macht sich gerade auf den Weg",
-        "PUBLISHED": "🎄 Bereits veröffentlicht",
-        "PUBLISH_FAILED": "⚠️ Wird gerade noch einmal geprüft",
-        "CANCELLED": "🗑️ Entwurf verworfen",
-        "EXPIRED": "⌛ Entwurf ist abgelaufen"
-      }
+      "ellipsis": "…"
     },
     "moderation": {
       "newTitle": "🎁 Neue Einsendung · {{title}}",
@@ -161,7 +46,8 @@
       "stale": "✨ Für diese Einsendung wurde bereits entschieden oder die Karte ist nicht mehr aktuell.",
       "approvedConfirmation": "🎉 Angenommen! Die Veröffentlichung wird jetzt zuverlässig im Hintergrund vorbereitet.",
       "rejectedConfirmation": "🧡 Abgelehnt. Die einsendende Person bekommt gleich eine freundliche Nachricht.",
-      "cardUpdateFailed": "{{confirmation}} ⚠️ Die Entscheidung ist sicher gespeichert, nur die Moderationskarte konnte nicht mehr aktualisiert werden."
+      "cardUpdateFailed": "{{confirmation}} ⚠️ Die Entscheidung ist sicher gespeichert, nur die Moderationskarte konnte nicht mehr aktualisiert werden.",
+      "actionFailed": "⚠️ Die Moderationsaktion konnte gerade nicht verarbeitet werden."
     },
     "public": {
       "title": "🎄 {{title}}",
@@ -170,36 +56,9 @@
       "footer": "🎁 Einsendung {{reference}}"
     },
     "notifications": {
+      "submitted": "📨 **Deine Einsendung ist beim Team angekommen.** Wir schauen sie uns jetzt in Ruhe an und melden uns hier wieder, sobald es eine Entscheidung gibt. ✨",
       "accepted": "🌟 **Deine Einsendung wurde veröffentlicht!** Du findest sie jetzt im Kanal <#{{publicChannelId}}>. Danke, dass du unser Märchenland mit deiner Idee ein bisschen schöner gemacht hast! 🎄✨",
       "rejected": "🧡 **Vielen Dank für deine Einsendung!** Dieses Mal wird sie leider nicht veröffentlicht. Wir haben uns trotzdem sehr über deine Idee gefreut und wünschen dir eine wundervolle Adventszeit. ⛄️✨"
-    },
-    "system": {
-      "messageProcessingFailed": "⚠️ Deine Nachricht konnte gerade nicht verarbeitet werden. Versuch es bitte gleich noch einmal – wir sind gleich wieder für dich da. ✨",
-      "privateCommandOnly": "💌 Dieser Befehl funktioniert nur im privaten Chat mit mir.",
-      "commandFailed": "⚠️ Der Befehl hat gerade nicht geklappt. Versuch es bitte noch einmal.",
-      "selectInvalid": "⚠️ Diese Auswahl ist nicht mehr aktuell.",
-      "selectFailed": "⚠️ Den Textabschnitt konnten wir gerade nicht öffnen. Versuch es bitte noch einmal.",
-      "modalInvalid": "⚠️ Dieses Formular ist nicht mehr aktuell. Öffne es bitte noch einmal.",
-      "modalFailed": "⚠️ Das Formular konnte gerade nicht verarbeitet werden. Versuch es bitte noch einmal.",
-      "buttonInvalid": "⚠️ Diese Schaltfläche ist nicht mehr aktuell. Öffne bitte eine neue Übersicht.",
-      "buttonFailed": "⚠️ Diese Aktion hat gerade nicht geklappt. Öffne deine Übersicht bitte noch einmal und versuch es erneut."
-    },
-    "errors": {
-      "fileRejected": "⚠️ Diese Datei konnten wir aus Sicherheitsgründen leider nicht annehmen.",
-      "fileTooLarge": "📦 Diese Datei ist leider größer als erlaubt. Such dir bitte eine etwas kleinere Version aus.",
-      "fileTypeNotAllowed": "📎 Dieses Dateiformat passt leider nicht dazu. Erlaubt sind Bilder und PDFs.",
-      "fileHostNotAllowed": "⚠️ Diese Datei kommt nicht von einem erlaubten Discord-Dateiserver.",
-      "fileFetchFailed": "⚠️ Die Datei konnten wir gerade nicht sicher abrufen. Versuch es bitte noch einmal.",
-      "dailyLimit": "🌙 Für heute hast du schon ganz schön viele Einsendungen gemacht. Morgen geht es mit frischen Ideen weiter! ✨",
-      "submissionTooLong": "📝 Dein Text ist schon wunderbar lang. Kürze ihn bitte ein kleines Stück, dann passt alles hinein.",
-      "messageRateLimit": "⏳ Einen kleinen Moment bitte – sende Nachrichten etwas langsamer und versuch es gleich noch einmal.",
-      "tooManyAttachments": "📎 Für eine Einsendung sind bis zu {{maxFiles}} Dateien vorgesehen. Such dir einfach deine liebsten aus.",
-      "textWouldBeTooLong": "📝 Mit dieser Änderung wäre dein Beitrag etwas zu lang. Kürze ihn bitte nur ein kleines Stück.",
-      "draftUnexpectedState": "🌙 Dein Entwurf ist gerade nicht im erwarteten Schritt. Öffne ihn bitte noch einmal.",
-      "draftNotOpen": "🌙 Dieser Entwurf ist nicht mehr offen.",
-      "messageAlreadyAssigned": "⚠️ Diese Nachricht gehört schon zu einer anderen Einsendung.",
-      "submissionCannotBeSent": "⚠️ Diese Einsendung kann gerade nicht abgeschickt werden. Öffne bitte deine Übersicht noch einmal.",
-      "submissionNeedsMaterial": "📝 Schreib erst einen kleinen Text oder schick mindestens eine erlaubte Datei mit, dann kann dein Beitrag losziehen."
     }
   }
 }

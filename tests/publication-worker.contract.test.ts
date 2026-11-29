@@ -104,6 +104,18 @@ function workerHarness(initial: SubmissionDetail) {
 }
 
 describe('PublicationWorker-Vertrag', () => {
+  it('bestätigt eine eingegangene Portal-Einsendung ausschließlich per Discord-DM', async () => {
+    const harness = workerHarness(detailWith({ origin: 'WEB_PORTAL', status: 'IN_REVIEW' }));
+
+    await harness.dispatch(job('NOTIFY_SUBMITTED'));
+
+    expect(harness.moderationMessages).toHaveLength(0);
+    expect(harness.publicMessages).toHaveLength(0);
+    expect(harness.directMessages).toEqual([
+      expect.objectContaining({ content: expect.stringContaining('beim Team angekommen') })
+    ]);
+  });
+
   it('erstellt für eine Einsendung in Prüfung genau eine Moderationskarte mit allen Dateien', async () => {
     const harness = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null }));
 
@@ -118,8 +130,8 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.repository.recordModerationMessage).toHaveBeenCalledWith(baselineSubmission.id, 'moderation-message-1');
   });
 
-  it('veröffentlicht eine angenommene Einsendung nur einmal und informiert per Discord-DM', async () => {
-    const harness = workerHarness(detailWith({ status: 'APPROVED', publicMessageId: null }));
+  it('veröffentlicht eine angenommene Portal-Einsendung nur einmal und informiert per Discord-DM', async () => {
+    const harness = workerHarness(detailWith({ origin: 'WEB_PORTAL', status: 'APPROVED', publicMessageId: null }));
 
     await harness.dispatch(job('PUBLISH_SUBMISSION'));
     await harness.dispatch(job('PUBLISH_SUBMISSION'));
@@ -130,8 +142,8 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.directMessages[0]?.content).toContain('Deine Einsendung wurde veröffentlicht');
   });
 
-  it('informiert bei Ablehnung ausschließlich über die bestehende Discord-DM', async () => {
-    const harness = workerHarness(detailWith({ status: 'REJECTED' }));
+  it('informiert bei Ablehnung ausschließlich über die Discord-DM', async () => {
+    const harness = workerHarness(detailWith({ origin: 'WEB_PORTAL', status: 'REJECTED' }));
 
     await harness.dispatch(job('NOTIFY_REJECTION'));
 
@@ -142,8 +154,7 @@ describe('PublicationWorker-Vertrag', () => {
     ]);
   });
 
-  it('behandelt Portal-Einsendungen in Moderation, Annahme und Ablehnung exakt wie Discord-DM-Einsendungen', async () => {
-    const legacy = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null }));
+  it('verarbeitet eine Portal-Einsendung durch Moderation, Veröffentlichung und Statusmeldung', async () => {
     const portalDetail = detailWith({
       origin: 'WEB_PORTAL',
       status: 'IN_REVIEW',
@@ -153,15 +164,14 @@ describe('PublicationWorker-Vertrag', () => {
     });
     const portal = workerHarness(portalDetail);
 
-    await legacy.dispatch(job('SEND_MODERATION_CARD'));
     await portal.dispatch(job('SEND_MODERATION_CARD'));
 
-    expect(portal.moderationMessages[0]).toEqual(legacy.moderationMessages[0]);
+    expect(portal.moderationMessages).toHaveLength(1);
 
     const approved = workerHarness({ ...portalDetail, status: 'APPROVED' });
     await approved.dispatch(job('PUBLISH_SUBMISSION'));
     expect(approved.publicMessages).toHaveLength(1);
-    expect(approved.publicMessages[0]?.files).toEqual(legacy.moderationMessages[0]?.files);
+    expect(approved.publicMessages[0]?.files).toEqual(portal.moderationMessages[0]?.files);
     expect(approved.publicMessages[0]?.embeds?.[0]?.toJSON().title).toBe('🎄 Die kleine Laterne im Schnee');
     expect(approved.directMessages[0]?.content).toContain('Deine Einsendung wurde veröffentlicht');
 

@@ -24,7 +24,6 @@ function csv(value: string): string[] {
 const scalarSchema = z.object({
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
   logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  discordApplicationId: z.string().regex(/^\d+$/),
   discordGuildId: z.string().regex(/^\d+$/),
   moderationChannelId: z.string().regex(/^\d+$/),
   publicChannelId: z.string().regex(/^\d+$/),
@@ -36,22 +35,10 @@ const scalarSchema = z.object({
   s3Endpoint: z.string().url().optional(),
   s3ForcePathStyle: z.boolean(),
   s3ServerSideEncryption: z.enum(['AES256', 'none']).default('AES256'),
-  maxFilesPerSubmission: z.number().int().min(1).max(10).default(10),
-  maxFileBytes: z.number().int().min(1_024).max(20 * 1024 * 1024).default(10 * 1024 * 1024),
-  maxSubmissionCharacters: z.number().int().min(1).max(50_000).default(12_000),
   maxDraftAgeHours: z.number().int().min(1).max(168).default(48),
-  maxSubmissionsPerDay: z.number().int().min(1).max(100).default(5),
-  dailyLimitBypassUserIds: z.array(z.string().regex(/^\d+$/)).default([]),
-  maxDmMessagesPerMinute: z.number().int().min(1).max(120).default(12),
   expiredRetentionDays: z.number().int().min(1).max(365).default(7),
   rejectedRetentionDays: z.number().int().min(1).max(3650).default(30),
-  clamavHost: z.string().min(1),
-  clamavPort: z.number().int().min(1).max(65_535).default(3310),
-  clamavRequired: z.boolean(),
-  healthPort: z.number().int().min(1).max(65_535).default(3000),
-  portalIntakeEnabled: z.boolean().default(false),
-  portalIntakePilotUserIds: z.array(z.string().regex(/^\d+$/)).default([]),
-  portalPublicUrl: z.string().url().optional()
+  healthPort: z.number().int().min(1).max(65_535).default(3000)
 });
 
 export type AppConfig = z.infer<typeof scalarSchema> & {
@@ -85,7 +72,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = scalarSchema.parse({
     nodeEnv: source.NODE_ENV ?? 'development',
     logLevel: source.LOG_LEVEL ?? 'info',
-    discordApplicationId: source.DISCORD_APPLICATION_ID,
     discordGuildId: source.DISCORD_GUILD_ID,
     moderationChannelId: source.MODERATION_CHANNEL_ID,
     publicChannelId: source.PUBLIC_CHANNEL_ID,
@@ -97,31 +83,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     s3Endpoint: source.S3_ENDPOINT || undefined,
     s3ForcePathStyle: bool(source.S3_FORCE_PATH_STYLE, false),
     s3ServerSideEncryption: source.S3_SERVER_SIDE_ENCRYPTION ?? 'AES256',
-    maxFilesPerSubmission: integer(source.MAX_FILES_PER_SUBMISSION, 10),
-    maxFileBytes: integer(source.MAX_FILE_BYTES, 10 * 1024 * 1024),
-    maxSubmissionCharacters: integer(source.MAX_SUBMISSION_CHARACTERS, 12_000),
     maxDraftAgeHours: integer(source.MAX_DRAFT_AGE_HOURS, 48),
-    maxSubmissionsPerDay: integer(source.MAX_SUBMISSIONS_PER_DAY, 5),
-    dailyLimitBypassUserIds: csv(source.DAILY_LIMIT_BYPASS_USER_IDS ?? ''),
-    maxDmMessagesPerMinute: integer(source.MAX_DM_MESSAGES_PER_MINUTE, 12),
     expiredRetentionDays: integer(source.EXPIRED_RETENTION_DAYS, 7),
     rejectedRetentionDays: integer(source.REJECTED_RETENTION_DAYS, 30),
-    clamavHost: source.CLAMAV_HOST ?? 'clamav',
-    clamavPort: integer(source.CLAMAV_PORT, 3310),
-    clamavRequired: bool(source.CLAMAV_REQUIRED, true),
-    healthPort: integer(source.HEALTH_PORT, 3000),
-    portalIntakeEnabled: bool(source.PORTAL_INTAKE_ENABLED, false),
-    portalIntakePilotUserIds: csv(source.PORTAL_INTAKE_PILOT_USER_IDS ?? ''),
-    portalPublicUrl: source.PORTAL_PUBLIC_URL || undefined
+    healthPort: integer(source.HEALTH_PORT, 3000)
   });
-
-  const portalIntakeActive = parsed.portalIntakeEnabled || parsed.portalIntakePilotUserIds.length > 0;
-  if (portalIntakeActive && !parsed.portalPublicUrl) {
-    throw new Error('PORTAL_PUBLIC_URL is required when portal intake is enabled for everyone or a pilot group');
-  }
-  if (parsed.nodeEnv === 'production' && portalIntakeActive && !parsed.portalPublicUrl?.startsWith('https://')) {
-    throw new Error('PORTAL_PUBLIC_URL must use HTTPS when portal intake is active in production');
-  }
 
   return {
     ...parsed,

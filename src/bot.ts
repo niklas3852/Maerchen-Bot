@@ -1,186 +1,46 @@
-import { Client, GatewayIntentBits, Partials, type ButtonInteraction } from 'discord.js';
+import { Client, GatewayIntentBits, type ButtonInteraction } from 'discord.js';
 
 import { loadConfig } from './config/env.js';
 import { createLogger } from './config/logger.js';
 import { messages } from './config/messages.js';
 import { Database } from './db/database.js';
 import { SubmissionRepository } from './db/repository.js';
-import {
-  handleIntakeButton,
-  handleIntakeModal,
-  handleDirectMessage,
-  handleTextPartSelect,
-  renderDirectMessageError,
-  isExpectedUserError
-} from './modules/intake/dm-handler.js';
-import { handleHistoryButton } from './modules/intake/history.js';
 import { handleModerationButton } from './modules/moderation/interaction-handler.js';
-import { handleDirectMessageSlashCommand } from './modules/intake/slash-commands.js';
-import { AttachmentService } from './services/attachment-service.js';
-import { ClamAvScanner } from './services/clamav.js';
 import { startHealthServer } from './services/health.js';
-import { ObjectStorage } from './services/object-storage.js';
 
 async function main(): Promise<void> {
   const config = loadConfig();
   const logger = createLogger(config);
   const database = new Database(config);
   const repository = new SubmissionRepository(database);
-  const storage = new ObjectStorage(config);
-  const scanner = new ClamAvScanner(config, logger);
-  const attachments = new AttachmentService(config, scanner, storage);
-  const client = new Client({
-    intents: [GatewayIntentBits.Guilds, GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent],
-    partials: [Partials.Channel]
-  });
+  const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 
   await database.ping();
-  await storage.verifyWritable();
   const healthServer = await startHealthServer(config.healthPort, database, logger, () => client.isReady());
   client.once('ready', () => {
     logger.info({ userId: client.user?.id }, 'discord bot connected');
   });
 
-  client.on('messageCreate', async (message) => {
-    try {
-      await handleDirectMessage(message, {
-        config,
-        repository,
-        attachments
-      });
-    } catch (error) {
-      logger.error({ err: error, authorId: message.author.id }, 'direct message processing failed');
-      const content = isExpectedUserError(error)
-        ? error.message
-        : messages.content.system.messageProcessingFailed;
-      await renderDirectMessageError(message, content, {
-        config,
-        repository,
-        attachments
-      }).catch(() => undefined);
-    }
-  });
-
   client.on('interactionCreate', async (interaction) => {
-    if (interaction.isChatInputCommand()) {
-      try {
-        const handled = await handleDirectMessageSlashCommand(interaction, {
-          config,
-          repository
-        });
-        if (!handled) {
-          await interaction.reply({ content: messages.content.system.privateCommandOnly, ephemeral: true });
-        }
-      } catch (error) {
-        logger.error({ err: error, interactionId: interaction.id }, 'slash command processing failed');
-        const content = isExpectedUserError(error)
-          ? error.message
-          : messages.content.system.commandFailed;
-        if (interaction.deferred || interaction.replied) {
-          await interaction.editReply(content).catch(() => undefined);
-        } else {
-          await interaction.reply({ content }).catch(() => undefined);
-        }
-      }
-      return;
-    }
-
-    if (interaction.isStringSelectMenu()) {
-      try {
-        const handled = await handleTextPartSelect(interaction, {
-          config,
-          repository,
-          attachments
-        });
-        if (!handled) {
-          await interaction.reply({ content: messages.content.system.selectInvalid, ephemeral: true });
-        }
-      } catch (error) {
-        logger.error(
-          { err: error, interactionId: interaction.id, customId: interaction.customId },
-          'text selection processing failed'
-        );
-        const content = isExpectedUserError(error)
-          ? error.message
-          : messages.content.system.selectFailed;
-        if (interaction.deferred || interaction.replied) {
-          await interaction.editReply(content).catch(() => undefined);
-        } else {
-          await interaction.reply({ content, ephemeral: true }).catch(() => undefined);
-        }
-      }
-      return;
-    }
-
-    if (interaction.isModalSubmit()) {
-      try {
-        const handled = await handleIntakeModal(interaction, {
-          config,
-          repository,
-          attachments
-        });
-        if (!handled) {
-          await interaction.reply({ content: messages.content.system.modalInvalid, ephemeral: true });
-        }
-      } catch (error) {
-        logger.error(
-          { err: error, interactionId: interaction.id, customId: interaction.customId },
-          'modal processing failed'
-        );
-        const content = isExpectedUserError(error)
-          ? error.message
-          : messages.content.system.modalFailed;
-        if (interaction.deferred || interaction.replied) {
-          await interaction.editReply(content).catch(() => undefined);
-        } else {
-          await interaction.reply({ content }).catch(() => undefined);
-        }
-      }
-      return;
-    }
-
-    if (!interaction.isButton()) {
+    if (!interaction.isButton() || !interaction.customId.startsWith('review:')) {
       return;
     }
 
     try {
-      const handledByHistory = await handleHistoryButton(interaction, {
-        config,
-        repository
-      });
-      if (handledByHistory) {
-        return;
-      }
-
-      const handledByIntake = await handleIntakeButton(interaction, {
-        config,
-        repository,
-        attachments
-      });
-      if (handledByIntake) {
-        return;
-      }
-
-      const handledByModeration = await handleModerationButton(interaction as ButtonInteraction, {
+      await handleModerationButton(interaction as ButtonInteraction, {
         config,
         repository,
         logger
       });
-      if (!handledByModeration) {
-        await interaction.reply({ content: messages.content.system.buttonInvalid, ephemeral: true });
-      }
     } catch (error) {
       logger.error(
         { err: error, interactionId: interaction.id, customId: interaction.customId },
-        'button processing failed'
+        'moderation button processing failed'
       );
-      const fallback = isExpectedUserError(error)
-        ? error.message
-        : messages.content.system.buttonFailed;
       if (interaction.deferred || interaction.replied) {
-        await interaction.editReply(fallback).catch(() => undefined);
+        await interaction.editReply(messages.content.moderation.actionFailed).catch(() => undefined);
       } else {
-        await interaction.reply({ content: fallback, ephemeral: true }).catch(() => undefined);
+        await interaction.reply({ content: messages.content.moderation.actionFailed, ephemeral: true }).catch(() => undefined);
       }
     }
   });

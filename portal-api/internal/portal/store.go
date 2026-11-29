@@ -507,6 +507,9 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	if err != nil {
 		return Submission{}, false, err
 	}
+	if err := enqueue(ctx, transaction, submissionID, "NOTIFY_SUBMITTED", "submission-notice:"+submissionID); err != nil {
+		return Submission{}, false, err
+	}
 	if err := enqueue(ctx, transaction, submissionID, "SEND_MODERATION_CARD", "moderation-card:"+submissionID); err != nil {
 		return Submission{}, false, err
 	}

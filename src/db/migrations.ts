@@ -82,5 +82,12 @@ export const migrations: Migration[] = [
       "DO $$ DECLARE constraint_name TEXT; BEGIN FOR constraint_name IN SELECT conname FROM pg_constraint WHERE conrelid = 'portal_uploads'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%attachment_id%' LOOP EXECUTE format('ALTER TABLE portal_uploads DROP CONSTRAINT %I', constraint_name); END LOOP; END $$;",
       "ALTER TABLE portal_uploads ADD CONSTRAINT portal_uploads_attachment_clean_check CHECK (attachment_id IS NULL OR scan_status = 'CLEAN');"
     ].join('\n')
+  },
+  {
+    id: '007_submission_received_notification',
+    sql: [
+      'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
+      "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_SUBMITTED', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT'));"
+    ].join('\n')
   }
 ];

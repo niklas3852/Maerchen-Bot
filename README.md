@@ -2,88 +2,58 @@
 
 ![](https://t4.ftcdn.net/jpg/05/24/99/33/360_F_524993392_tR3RoTlHTdPYcFJgTydzFdHPjzrW8Gev.jpg)
 
-AdventsMärchenland wurde damals für den Marmeladenoma-Discord gebaut: In der Adventszeit können Mitglieder dem Bot ihre Geschichten, Gedichte, Bilder und kleinen Ideen direkt schicken. Das Team schaut sie sich in Ruhe an und entscheidet dann, was im öffentlichen Advents-Channel erscheint.
+AdventsMärchenland nimmt Beiträge ausschließlich über das persönliche Web-Portal entgegen. Discord dient danach nur noch der Moderation, Veröffentlichung und verlässlichen Statusbenachrichtigung.
 
-Der Ablauf ist bewusst einfach geblieben. Im Hintergrund ist der Bot inzwischen aber so aufgebaut, dass Einsendungen, Entscheidungen und Veröffentlichungen auch nach einem Neustart nicht verloren gehen.
+Der Discord-Bot ist bewusst kein Chatbot: Er liest keine Direktnachrichten, stellt keine Slash-Commands bereit und verarbeitet keine Benutzer-Buttons, Modals oder Texte. Die einzigen interaktiven Discord-Elemente sind die signierten Annehmen-/Ablehnen-Buttons im festgelegten Moderationskanal.
 
-## So funktioniert es
+## Ablauf
 
-1. Eine Person schreibt dem Bot privat und klickt auf „Neue Einsendung“.
-2. Ein kleines Formular fragt nach Titel und optional schon nach dem ersten Text.
-3. Danach können Texte, Bilder und PDFs in Ruhe nachgeschickt werden. Die Entwurfsübersicht zeigt jederzeit, was schon drin ist.
-4. Vor dem Abschicken gibt es eine Vorschau. Erst mit „Jetzt einsenden“ landet der Beitrag im privaten Moderationschannel.
-5. Das Team entscheidet dort mit einem Button über Annahme oder Ablehnung.
-6. Bei einer Annahme veröffentlicht der Bot den Beitrag automatisch im festgelegten Channel und informiert die einsendende Person.
+1. Eine Person meldet sich im Web-Portal mit Discord an, erstellt dort einen Beitrag und sendet ihn ab.
+2. Der Veröffentlichungs-Worker schickt der Person per Discord-DM eine Empfangsbestätigung und legt die Einsendung im privaten Moderationskanal vor.
+3. Das Moderationsteam nimmt den Beitrag dort mit einem Button an oder lehnt ihn ab.
+4. Bei Annahme veröffentlicht der Worker den Beitrag im öffentlichen Channel und informiert die einsendende Person per Discord-DM.
+5. Bei Ablehnung erhält die einsendende Person ausschließlich eine freundliche Discord-DM.
 
-## Private Befehle
+Nach der Empfangsbestätigung gibt es absichtlich keinen weiteren Dialog mit dem Bot. Antworten auf diese DMs, Nachrichten an den Bot sowie alte interaktive Nachrichten werden ignoriert.
 
-Im privaten Chat führen die Buttons durch den normalen Ablauf. Die Befehle bleiben als Abkürzung erhalten:
+## Architektur
 
-| Befehl | Was passiert |
-| --- | --- |
-| !start oder /start | Eine neue Einsendung beginnen |
-| !hilfe oder /help | Die Befehlsübersicht anzeigen |
-| !einsendungen oder /einsendungen | Eigene Einsendungen und ihren Status ansehen |
-| !abbrechen | Einen noch nicht abgeschickten Entwurf löschen |
+Das Portal ist der einzige Einsendeweg. Beim Absenden legt die Portal-API in einer Datenbanktransaktion zwei Outbox-Aufträge an: die Empfangsbestätigung (`NOTIFY_SUBMITTED`) und die Moderationskarte (`SEND_MODERATION_CARD`). Der Worker verarbeitet diese Aufträge mit Wiederholungslogik. Annahmen erzeugen einen Veröffentlichungsauftrag; Ablehnungen erzeugen einen Ablehnungsauftrag.
 
-Die Übersicht unter !einsendungen bleibt privat. Sie zeigt nur die eigenen Beiträge, zum Beispiel als Entwurf, in Prüfung, angenommen, abgelehnt oder veröffentlicht. Ein offener Entwurf lässt sich direkt umbenennen, ergänzen, in der Vorschau prüfen oder verwerfen.
+Der Gateway-Bot benötigt ausschließlich den `Guilds`-Intent. Die privilegierten Intents `Message Content` und `Direct Messages` werden nicht verwendet. Damit kann der Bot keine eingehenden Nachrichten verarbeiten; der Worker kann weiterhin gezielt Status-DMs versenden.
 
-Die Befehle mit / werden einmalig beim Einrichten bei Discord registriert. Danach erscheinen sie im privaten Chat ganz normal in der Befehlsauswahl.
-
-## Was im Hintergrund passiert
-
-Der Bot speichert Einsendungen und Moderationsentscheidungen dauerhaft in PostgreSQL. Dateien liegen getrennt in einem privaten S3-kompatiblen Speicher und werden vor der Moderation auf erlaubte Typen, Größe und Schadsoftware geprüft.
-
-Beim Start prüft Bot und Worker auch, ob der Dateispeicher wirklich schreiben und wieder löschen kann. Ein reiner Verbindungscheck reicht dafür nicht aus.
-
-Die Veröffentlichung läuft als eigener Hintergrundauftrag. Sollte Discord, der Bot oder der Server gerade nicht erreichbar sein, wird der Auftrag sicher erneut versucht. Dadurch gehen weder Einsendungen verloren noch wird ein Beitrag bei einem Neustart einfach doppelt veröffentlicht.
-
-Moderationsbuttons funktionieren nur im festgelegten Moderationschannel und nur für die hinterlegten Rollen. Jede Entscheidung wird mit Zeitpunkt und Discord-Account festgehalten.
-
-Damit der private Chat angenehm bleibt, begrenzt der Bot schnelle Nachrichtenfolgen pro Account. Die Grenze gilt nur kurzzeitig und verhindert, dass eine einzelne Person den Bot oder die Moderation mit sehr vielen Nachrichten blockiert.
-
-Abgebrochene Entwürfe werden direkt im Hintergrund bereinigt. Unfertige Entwürfe und abgelehnte Einsendungen folgen der eingestellten Aufbewahrungsfrist. Dabei löscht der Bot zuerst die privaten Dateien aus dem Dateispeicher und entfernt danach den Inhalt aus der Datenbank; der Status im Verlauf bleibt nachvollziehbar.
+Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationskanal und Moderationsrolle gebunden. Entscheidungen, Veröffentlichungen und Bereinigungen bleiben in PostgreSQL nachvollziehbar. Dateien liegen in einem privaten S3-kompatiblen Speicher und werden vor der Moderation durch die Portal-API geprüft.
 
 ## Betrieb mit Docker
 
-Der Bot wird mit Docker Compose betrieben. Dabei laufen Bot, Veröffentlichungs-Worker, PostgreSQL und ClamAV getrennt voneinander. Für Anhänge wird ein privater S3-Bucket verwendet; MinIO kann für lokale Tests genutzt werden.
-
-Das Bot-Image basiert auf einem fest gepinnten Node-Image. Die übrigen Dienst-Images sollten bei einem geplanten Wartungstermin geprüft und ebenfalls gezielt aktualisiert werden, statt unkontrolliert mit einem neuen Tag zu starten.
-
-Vor dem ersten Start:
-
-1. `config/.env.example` nach `config/.env` kopieren und die Variablen für den Server ausfüllen.
-2. Die Dateien unter secrets/ mit echten, nicht versionierten Zugangsdaten anlegen.
-3. Im Discord Developer Portal Direktnachrichten und den Nachrichteninhalt für den Bot aktivieren.
-4. Die Datenbank einmalig vorbereiten und anschließend Bot und Worker starten:
+1. `config/.env.example` nach `config/.env` kopieren und die Werte ausfüllen.
+2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen.
+3. Im Discord Developer Portal den OAuth2-Login für das Portal konfigurieren. **Direktnachrichten** und **Message Content** müssen für den Bot nicht aktiviert werden.
+4. Migration, Portal, Gateway-Bot und Worker starten:
 
 ~~~bash
 docker compose --env-file config/.env run --rm migrate
-docker compose --env-file config/.env up -d bot worker
+docker compose --env-file config/.env up -d --build bot worker portal
 ~~~
 
-Nach dem ersten Start die privaten Slash-Befehle registrieren:
+Beim Wechsel von einer älteren Version müssen die bestehenden globalen Slash-Commands einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
 
 ~~~bash
-docker compose --env-file config/.env run --rm bot node dist/discord/register-commands.js
+docker compose --env-file config/.env run --rm bot node dist/discord/clear-commands.js
 ~~~
 
-Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Administrator-Rechte sind nicht nötig.
+Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Für Status-DMs muss Discord dem Bot erlauben, Direktnachrichten zu senden. Administrator-Rechte sind nicht nötig.
 
 Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRYPTION=none`, weil dort ohne eingerichteten KMS keine vom Client angeforderte Serververschlüsselung möglich ist. Bei einem S3-Anbieter oder MinIO mit konfiguriertem KMS kann die Variable auf `AES256` gesetzt werden. Die Verschlüsselung des Speichervolumes und der Zugriff auf den Bucket gehören unabhängig davon zum Serverbetrieb.
 
 ## Texte und Gestaltung
 
-Alle Nachrichten, Embeds, Farben, Buttons, Emojis, Modal-Texte und Beschreibungen stehen in `config/message_config.json`. Dort können Formulierungen und Gestaltung geändert werden, ohne TypeScript anzufassen. Platzhalter wie `{{title}}`, `{{reference}}`, `{{maxFiles}}` oder `{{notice}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Bot bewusst nicht mit einer unvollständigen Oberfläche.
+Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/message_config.json`. Die Datei enthält nur noch Moderation, öffentliche Veröffentlichung und die drei Status-DMs (eingegangen, veröffentlicht, abgelehnt) – keine Commands, Chat-Texte oder Einsendeformulare. Platzhalter wie `{{title}}`, `{{reference}}` und `{{publicChannelId}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Dienst bewusst nicht mit einer unvollständigen Oberfläche.
 
-Nach Änderungen an `config/message_config.json` Bot und Worker neu starten. Wenn Slash-Befehlsnamen oder -Beschreibungen geändert wurden, die Befehle anschließend erneut registrieren.
-
-## Admin-Tests ohne Tageslimit
-
-Für gezielte Tests können Discord-Nutzer-IDs in `DAILY_LIMIT_BYPASS_USER_IDS` eingetragen werden, getrennt durch Kommas. Diese Ausnahme gilt ausschließlich für die Anzahl der Einsendungen pro Tag. Ein offener Entwurf pro Person, Größenlimits, Dateiprüfungen und alle weiteren Schutzmechanismen bleiben aktiv.
+Nach Änderungen an `config/message_config.json` Bot und Worker neu starten.
 
 ## Vor dem Livegang
 
-Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Einsendung senden, Bot neu starten, annehmen, ablehnen und die Veröffentlichung prüfen.
+Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Portal-Einsendung absenden, Empfangs-DM prüfen, Bot und Worker neu starten, anschließend annehmen und ablehnen.
 
 Viel Freude mit dem AdventsMärchenland. 🎄

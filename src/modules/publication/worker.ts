@@ -134,7 +134,6 @@ export class PublicationWorker {
         purged += 1;
       }
     }
-    await this.repository.cleanupRateEvents();
     this.lastMaintenanceAt = now;
     if (expired > 0 || purged > 0) {
       this.logger.info({ expired, purged }, 'retention maintenance completed');
@@ -148,6 +147,10 @@ export class PublicationWorker {
     }
     if (job.type === 'PUBLISH_SUBMISSION') {
       await this.publish(job.submissionId);
+      return;
+    }
+    if (job.type === 'NOTIFY_SUBMITTED') {
+      await this.notifySubmitted(job.submissionId);
       return;
     }
     if (job.type === 'NOTIFY_REJECTION') {
@@ -214,6 +217,15 @@ export class PublicationWorker {
         reference: submission.reference,
         publicChannelId: this.config.publicChannelId
       }),
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  private async notifySubmitted(submissionId: string): Promise<void> {
+    const submission = await this.requiredDetail(submissionId);
+    const user = await this.client.users.fetch(submission.authorId);
+    await user.send({
+      content: formatMessage(messages.content.notifications.submitted, { reference: submission.reference }),
       allowedMentions: { parse: [] }
     });
   }

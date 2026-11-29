@@ -359,7 +359,7 @@ async function submitDraft(): Promise<void> {
     setLocation(pathForSubmission(refreshed.id, refreshed.status), 'replace');
     feedback.value = result.alreadySubmitted
       ? 'Diese Einsendung war bereits unterwegs. Hier ist der aktuelle Status.'
-      : 'Deine Einsendung ist jetzt beim Team. Die weitere Moderation passiert wie gewohnt in Discord.';
+      : 'Deine Einsendung ist jetzt beim Team. Du bekommst zusätzlich eine Empfangsbestätigung per Discord-DM.';
   } catch (error) {
     closeConfirmDialog();
     if (error instanceof ApiError && error.status === 409) {

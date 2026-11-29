@@ -67,4 +67,7 @@ func TestPostgresStorePortalLifecycle(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_jobs WHERE submission_id = $1 AND type = 'SEND_MODERATION_CARD'`, first.ID).Scan(&jobs); err != nil || jobs != 1 {
 		t.Fatalf("expected one moderation outbox job, got %d (%v)", jobs, err)
 	}
+	if err := store.pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_jobs WHERE submission_id = $1 AND type = 'NOTIFY_SUBMITTED'`, first.ID).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("expected one received-notification outbox job, got %d (%v)", jobs, err)
+	}
 }
