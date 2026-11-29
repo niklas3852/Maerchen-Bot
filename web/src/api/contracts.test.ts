@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesFilter, presentationFor, timelineFor, validationErrors, type Submission, type SubmissionDetail } from './contracts';
+import { combinedSubmissionText, matchesFilter, presentationFor, submissionTextLength, timelineFor, validationErrors, type Submission, type SubmissionDetail } from './contracts';
 
 const draft: Submission = {
   id: 'draft-1', reference: 'M-2026-TEST', authorTag: 'Mila', origin: 'WEB_PORTAL', title: 'Winterlicht', embedColor: '#B52F52',
@@ -23,6 +23,12 @@ describe('portal presentation helpers', () => {
     expect(validationErrors('', [], 0)).toContain('Gib deiner Einsendung einen Titel.');
     expect(validationErrors('Ein Titel', [], 0)).toContain('Füge mindestens einen Textteil oder einen Anhang hinzu.');
     expect(validationErrors('Ein Titel', ['Ein kleiner Text'], 0)).toHaveLength(0);
+  });
+
+  it('counts the final Discord embed text, including separators and UTF-16 emoji', () => {
+    expect(combinedSubmissionText([' Erstes Kapitel ', '', ' Zweites Kapitel '])).toBe('Erstes Kapitel\n\nZweites Kapitel');
+    expect(submissionTextLength(['🎄'])).toBe(2);
+    expect(validationErrors('Ein Titel', ['a'.repeat(4_095), 'b'], 0)).toContain('Dein gesamter Text darf höchstens 4.096 Zeichen haben, damit er vollständig in die Discord-Nachricht passt.');
   });
 
   it('uses audit events for a user-readable timeline', () => {

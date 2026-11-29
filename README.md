@@ -52,6 +52,12 @@ Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/mess
 
 Nach Änderungen an `config/message_config.json` Bot und Worker neu starten.
 
+## Feste Discord-Versandgrenzen
+
+Die Entwurfsseite, Portal-API, Datenbank und der Worker erzwingen dieselbe, nicht per Umgebung konfigurierbare Policy: höchstens 10 Bilder, maximal 20 MiB pro Bild und maximal 20 MiB für alle Bilder einer Einsendung zusammen. Versanddateinamen werden auf 100 Zeichen begrenzt. Die Gesamtschranke lässt bewusst Reserve unter Discords 25-MiB-Request-Limit für Multipart-Metadaten und den Embed-Body. Der veröffentlichte Text darf nach dem Zusammenführen aller Textteile höchstens 4.096 UTF-16-Zeichen lang sein; dadurch passt er vollständig in die Embed-Beschreibung. Der Worker begrenzt darüber hinaus Nachrichtentext, Embed-Felder, Embed-Gesamtlänge und Button-Beschriftungen defensiv nach den Discord-API-Grenzen.
+
+Die Grenzwerte wurden anhand der offiziellen [Discord Message Resource](https://docs.discord.com/developers/resources/message) und der aktuellen [Discord-Dateianhang-FAQ](https://support.discord.com/hc/de/articles/25444343291031-Dateianh%C3%A4nge-FAQ) festgelegt.
+
 ## Vor dem Livegang
 
 Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Portal-Einsendung absenden, Empfangs-DM prüfen, Bot und Worker neu starten, anschließend annehmen und ablehnen.

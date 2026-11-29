@@ -174,15 +174,25 @@ export function timelineFor(detail: SubmissionDetail): TimelineEntry[] {
   ];
 }
 
+export function combinedSubmissionText(parts: readonly string[]): string {
+  return parts.map((part) => part.trim()).filter(Boolean).join('\n\n');
+}
+
+export function submissionTextLength(parts: readonly string[]): number {
+  // Discord and DOM maxlength use UTF-16 code units. This intentionally does
+  // not use Array.from(), because emoji outside the BMP take two code units.
+  return combinedSubmissionText(parts).length;
+}
+
 export function validationErrors(title: string, parts: readonly string[], attachmentCount: number): string[] {
   const errors: string[] = [];
   const normalizedTitle = title.trim();
-  const characterCount = parts.reduce((total, part) => total + [...part].length, 0);
+  const characterCount = submissionTextLength(parts);
 
   if (!normalizedTitle) errors.push('Gib deiner Einsendung einen Titel.');
-  if ([...normalizedTitle].length > 180) errors.push('Der Titel darf höchstens 180 Zeichen haben.');
-  if (characterCount > 12_000) errors.push('Dein gesamter Text darf höchstens 12.000 Zeichen haben.');
-  if (parts.some((part) => [...part].length > 4_000)) errors.push('Ein Textteil darf höchstens 4.000 Zeichen haben.');
+  if (normalizedTitle.length > 180) errors.push('Der Titel darf höchstens 180 Zeichen haben.');
+  if (characterCount > 4_096) errors.push('Dein gesamter Text darf höchstens 4.096 Zeichen haben, damit er vollständig in die Discord-Nachricht passt.');
+  if (attachmentCount > 10) errors.push('Eine Discord-Nachricht kann höchstens 10 Bilder enthalten.');
   if (!parts.some((part) => part.trim()) && attachmentCount === 0) {
     errors.push('Füge mindestens einen Textteil oder einen Anhang hinzu.');
   }

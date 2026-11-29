@@ -145,6 +145,19 @@ describe('PublicationWorker-Vertrag', () => {
     ]);
   });
 
+  it('lehnt unzulässige gespeicherte Anhangsummen vor dem Discord-Versand ab', async () => {
+    const attachments = baselineSubmission.attachments.map((attachment, index) => ({
+      ...attachment,
+      id: `${attachment.id}-${index}`,
+      sizeBytes: 20 * 1024 * 1024
+    }));
+    const harness = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null, attachments }));
+
+    await expect(harness.dispatch(job('SEND_MODERATION_CARD'))).rejects.toThrow('Discord-safe message request size');
+    expect(harness.moderationMessages).toHaveLength(0);
+    expect(harness.storage.get).not.toHaveBeenCalled();
+  });
+
   it('veröffentlicht eine angenommene Portal-Einsendung nur einmal und informiert per Discord-DM', async () => {
     const harness = workerHarness(detailWith({ origin: 'WEB_PORTAL', status: 'APPROVED', publicMessageId: null }));
 

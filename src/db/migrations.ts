@@ -114,5 +114,34 @@ export const migrations: Migration[] = [
       'ALTER TABLE attachments ADD CONSTRAINT attachments_submission_ordinal_key UNIQUE (submission_id, ordinal);',
       'DROP INDEX IF EXISTS attachments_submission_idx;'
     ].join('\n')
+  },
+  {
+    id: '011_discord_publication_limits',
+    sql: [
+      'ALTER TABLE attachments ADD CONSTRAINT attachments_discord_file_size_check CHECK (size_bytes <= 20971520);',
+      `CREATE OR REPLACE FUNCTION enforce_discord_attachment_limits() RETURNS TRIGGER AS $$
+        DECLARE attachment_count INTEGER;
+        DECLARE total_bytes BIGINT;
+        BEGIN
+          SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) INTO attachment_count, total_bytes FROM attachments WHERE submission_id = NEW.submission_id;
+          IF attachment_count > 10 OR total_bytes > 20971520 THEN
+            RAISE EXCEPTION 'submission exceeds Discord attachment limits' USING ERRCODE = 'check_violation';
+          END IF;
+          RETURN NEW;
+        END;
+      $$ LANGUAGE plpgsql;`,
+      'CREATE CONSTRAINT TRIGGER attachments_discord_submission_limit AFTER INSERT OR UPDATE OF submission_id, size_bytes ON attachments DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION enforce_discord_attachment_limits();',
+      `CREATE OR REPLACE FUNCTION enforce_discord_submission_text_limit() RETURNS TRIGGER AS $$
+        DECLARE total_characters INTEGER;
+        BEGIN
+          SELECT COALESCE(SUM(length(content)), 0) + GREATEST(COUNT(*) - 1, 0) * 2 INTO total_characters FROM submission_parts WHERE submission_id = NEW.submission_id;
+          IF total_characters > 4096 THEN
+            RAISE EXCEPTION 'submission exceeds Discord embed text limit' USING ERRCODE = 'check_violation';
+          END IF;
+          RETURN NEW;
+        END;
+      $$ LANGUAGE plpgsql;`,
+      'CREATE CONSTRAINT TRIGGER submission_parts_discord_text_limit AFTER INSERT OR UPDATE OF submission_id, content ON submission_parts DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION enforce_discord_submission_text_limit();'
+    ].join('\n')
   }
 ];

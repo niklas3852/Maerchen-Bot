@@ -179,16 +179,7 @@ type SubmissionPreview struct {
 }
 
 func Preview(detail SubmissionDetail) SubmissionPreview {
-	text := ""
-	for index, part := range detail.Parts {
-		if part.Content == "" {
-			continue
-		}
-		if text != "" && index > 0 {
-			text += "\n\n"
-		}
-		text += part.Content
-	}
+	text := combinedStoredText(detail.Parts)
 	title := "Ohne Titel"
 	if detail.Title != nil && *detail.Title != "" {
 		title = *detail.Title

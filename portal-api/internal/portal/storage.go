@@ -154,9 +154,14 @@ func SafeFileName(value string) string {
 	if name == "" {
 		return "attachment"
 	}
-	if len(name) > 120 {
+	if len(name) > DiscordMaxAttachmentFilenameUTF16 {
 		extension := path.Ext(name)
-		name = strings.TrimSuffix(name[:120-len(extension)], extension) + extension
+		if len(extension) > 0 && len(extension) < DiscordMaxAttachmentFilenameUTF16 {
+			stem := strings.TrimSuffix(name, extension)
+			name = stem[:DiscordMaxAttachmentFilenameUTF16-len(extension)] + extension
+		} else {
+			name = name[:DiscordMaxAttachmentFilenameUTF16]
+		}
 	}
 	return name
 }

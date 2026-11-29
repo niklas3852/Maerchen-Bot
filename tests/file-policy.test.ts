@@ -12,5 +12,6 @@ describe('file policy', () => {
 
   it('removes path-like and unsafe filename characters', () => {
     expect(safeFileName('../../Wunschliste ✨.png')).toBe('Wunschliste-.png');
+    expect(safeFileName(`winter.${'x'.repeat(150)}`)).toHaveLength(100);
   });
 });

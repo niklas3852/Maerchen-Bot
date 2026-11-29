@@ -17,5 +17,5 @@ export function safeFileName(value: string): string {
     .replace(/-+/g, '-')
     .replace(/^[-.]+|[-.]+$/g, '');
 
-  return normalized.slice(0, 120) || 'attachment';
+  return normalized.slice(0, 100) || 'attachment';
 }

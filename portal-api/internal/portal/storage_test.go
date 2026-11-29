@@ -1,6 +1,9 @@
 package portal
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDetectMimeAcceptsOnlyConfiguredImageFormats(t *testing.T) {
 	cases := []struct {
@@ -46,5 +49,11 @@ func TestSafeFileNameDropsUnsafeCharacters(t *testing.T) {
 	}
 	if actual := AttachmentStorageKey("submission", "upload", "winter.png"); actual != "submissions/submission/upload-winter.png" {
 		t.Fatalf("unexpected storage key: %s", actual)
+	}
+	if actual := SafeFileName(strings.Repeat("winter", 20) + ".png"); len(actual) != DiscordMaxAttachmentFilenameUTF16 || !strings.HasSuffix(actual, ".png") {
+		t.Fatalf("long filename = %q", actual)
+	}
+	if actual := SafeFileName("winter." + strings.Repeat("x", 150)); len(actual) != DiscordMaxAttachmentFilenameUTF16 {
+		t.Fatalf("long extension filename = %q", actual)
 	}
 }

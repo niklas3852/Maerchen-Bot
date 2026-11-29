@@ -30,6 +30,7 @@ type Config struct {
 	SubmitsPerMinute        int
 	MaxFileBytes            int64
 	MaxFilesPerSubmission   int
+	MaxTotalAttachmentBytes int64
 	MaxSubmissionCharacters int
 	S3Region                string
 	S3Bucket                string
@@ -136,18 +137,14 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	maxFileBytes, err := positiveInt64(get("MAX_FILE_BYTES"), 10*1024*1024, "MAX_FILE_BYTES")
-	if err != nil {
-		return Config{}, err
-	}
-	maxFiles, err := positiveInt(get("MAX_FILES_PER_SUBMISSION"), 10, "MAX_FILES_PER_SUBMISSION")
-	if err != nil {
-		return Config{}, err
-	}
-	maxCharacters, err := positiveInt(get("MAX_SUBMISSION_CHARACTERS"), 12_000, "MAX_SUBMISSION_CHARACTERS")
-	if err != nil {
-		return Config{}, err
-	}
+	// These payload limits intentionally do not read environment variables.
+	// Existing deployments may still carry historic 10 MiB/12,000-character
+	// values, but no deployment may weaken or accidentally desynchronise the
+	// Discord-safe policy enforced by the portal and publication worker.
+	maxFileBytes := DiscordMaxAttachmentBytes
+	maxFiles := DiscordMaxAttachmentsPerMessage
+	maxTotalAttachmentBytes := DiscordMaxTotalAttachmentBytes
+	maxCharacters := DiscordMaxEmbedDescriptionUTF16
 	cookieSecure, err := boolValue(get("PORTAL_COOKIE_SECURE"), get("NODE_ENV") == "production", "PORTAL_COOKIE_SECURE")
 	if err != nil {
 		return Config{}, err
@@ -192,6 +189,7 @@ func LoadConfig(source map[string]string) (Config, error) {
 		SubmitsPerMinute:        submitsPerMinute,
 		MaxFileBytes:            maxFileBytes,
 		MaxFilesPerSubmission:   maxFiles,
+		MaxTotalAttachmentBytes: maxTotalAttachmentBytes,
 		MaxSubmissionCharacters: maxCharacters,
 		S3Region:                fallback(get("S3_REGION"), "eu-central-1"),
 		S3Bucket:                s3Bucket,

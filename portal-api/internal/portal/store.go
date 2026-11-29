@@ -17,6 +17,9 @@ var (
 	ErrNotFound              = errors.New("portal resource not found")
 	ErrInvalidState          = errors.New("portal resource is not editable")
 	ErrUnsupportedAttachment = errors.New("portal attachment is not an allowed image")
+	ErrDiscordTextLimit      = errors.New("portal submission exceeds Discord's text limit")
+	ErrAttachmentLimit       = errors.New("portal submission exceeds Discord's attachment count")
+	ErrAttachmentTotalLimit  = errors.New("portal submission exceeds Discord's attachment size limit")
 	ErrExpired               = errors.New("portal token has expired")
 )
 
@@ -32,7 +35,7 @@ type Store interface {
 	GetOwnedAttachment(context.Context, string, string, string) (Attachment, string, error)
 	CreateDraft(context.Context, User, string) (Submission, error)
 	UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error)
-	AttachUploaded(context.Context, string, string, UploadedAsset, time.Time, int) (Attachment, error)
+	AttachUploaded(context.Context, string, string, UploadedAsset, time.Time, int, int64) (Attachment, error)
 	ReorderAttachments(context.Context, string, string, []string) (SubmissionDetail, error)
 	RemoveAttachment(context.Context, string, string, string) (string, error)
 	CancelDraft(context.Context, string, string) error
@@ -358,7 +361,7 @@ func (store *PostgresStore) UpdateDraft(ctx context.Context, submissionID, autho
 	return store.GetOwnedDetail(ctx, submissionID, authorID)
 }
 
-func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, authorID string, asset UploadedAsset, expiresAt time.Time, maximumFiles int) (Attachment, error) {
+func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, authorID string, asset UploadedAsset, expiresAt time.Time, maximumFiles int, maximumTotalBytes int64) (Attachment, error) {
 	if !IsAllowedImageMime(asset.Mime) {
 		return Attachment{}, ErrUnsupportedAttachment
 	}
@@ -384,11 +387,15 @@ func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, au
 		return Attachment{}, ErrInvalidState
 	}
 	var existing int
-	if err := transaction.QueryRow(ctx, `SELECT COUNT(*) FROM attachments WHERE submission_id = $1`, submissionID).Scan(&existing); err != nil {
+	var existingBytes int64
+	if err := transaction.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM attachments WHERE submission_id = $1`, submissionID).Scan(&existing, &existingBytes); err != nil {
 		return Attachment{}, err
 	}
 	if existing >= maximumFiles {
-		return Attachment{}, fmt.Errorf("attachment limit reached")
+		return Attachment{}, ErrAttachmentLimit
+	}
+	if asset.SizeBytes > maximumTotalBytes || existingBytes > maximumTotalBytes-asset.SizeBytes {
+		return Attachment{}, ErrAttachmentTotalLimit
 	}
 	var nextOrdinal int
 	if err := transaction.QueryRow(ctx, `SELECT COALESCE(MAX(ordinal), 0) + 1 FROM attachments WHERE submission_id = $1`, submissionID).Scan(&nextOrdinal); err != nil {
@@ -612,6 +619,30 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	}
 	if unsupportedAttachmentCount > 0 {
 		return Submission{}, false, ErrUnsupportedAttachment
+	}
+	var text string
+	if err := transaction.QueryRow(ctx, `
+		SELECT COALESCE(string_agg(content, E'\n\n' ORDER BY ordinal), '')
+		FROM submission_parts WHERE submission_id = $1
+	`, submissionID).Scan(&text); err != nil {
+		return Submission{}, false, err
+	}
+	if utf16Length(text) > DiscordMaxEmbedDescriptionUTF16 {
+		return Submission{}, false, ErrDiscordTextLimit
+	}
+	var attachmentCount int
+	var attachmentBytes int64
+	if err := transaction.QueryRow(ctx, `
+		SELECT COUNT(*), COALESCE(SUM(size_bytes), 0)
+		FROM attachments WHERE submission_id = $1
+	`, submissionID).Scan(&attachmentCount, &attachmentBytes); err != nil {
+		return Submission{}, false, err
+	}
+	if attachmentCount > DiscordMaxAttachmentsPerMessage {
+		return Submission{}, false, ErrAttachmentLimit
+	}
+	if attachmentBytes > DiscordMaxTotalAttachmentBytes {
+		return Submission{}, false, ErrAttachmentTotalLimit
 	}
 	submission, err = scanSubmission(transaction.QueryRow(ctx, `
 		UPDATE submissions SET status = 'IN_REVIEW', draft_stage = 'COMPLETE', review_version = review_version + 1, updated_at = NOW()

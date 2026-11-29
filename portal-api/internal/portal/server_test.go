@@ -79,7 +79,7 @@ func (store *fakeStore) UpdateDraft(_ context.Context, _ string, _ string, input
 	store.lastUpdate = input
 	return store.detail, nil
 }
-func (store *fakeStore) AttachUploaded(_ context.Context, _ string, _ string, asset UploadedAsset, _ time.Time, _ int) (Attachment, error) {
+func (store *fakeStore) AttachUploaded(_ context.Context, _ string, _ string, asset UploadedAsset, _ time.Time, _ int, _ int64) (Attachment, error) {
 	store.asset = asset
 	return Attachment{ID: "attachment-1", OriginalName: asset.OriginalName, SafeName: asset.SafeName, Mime: asset.Mime, SizeBytes: asset.SizeBytes}, nil
 }
@@ -142,7 +142,7 @@ func testServer(store Store, blobs *fakeBlobStore, scanner *fakeScanner) *Server
 	return NewServer(Config{
 		DiscordClientID: "123456789", DiscordClientSecret: "oauth-secret", DiscordRedirectURI: "http://127.0.0.1:8080/auth/discord/callback",
 		SessionSigningSecret: "session-signing-secret", DiscordGuildID: "guild", PublicChannelID: "public", SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
-		MaxFileBytes: 1024 * 1024, MaxFilesPerSubmission: 10, MaxSubmissionCharacters: 12_000,
+		MaxFileBytes: 1024 * 1024, MaxFilesPerSubmission: 10, MaxTotalAttachmentBytes: 1024 * 1024, MaxSubmissionCharacters: 4_096,
 	}, store, blobs, scanner, nil, nil)
 }
 
@@ -473,6 +473,22 @@ func TestPreviewReturnsAnEmptyAttachmentArrayForFreshDrafts(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), `"attachments":[]`) {
 		t.Fatalf("fresh draft preview must expose an empty attachments array: %s", response.Body.String())
+	}
+}
+
+func TestUpdateDraftRejectsACombinedTextThatWouldOverflowDiscord(t *testing.T) {
+	store := seededStore()
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	request := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1")
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.Header.Set("Content-Type", "application/json")
+	request.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","embedColor":"#B52F52","parts":[{"content":"` + strings.Repeat("a", 4095) + `"},{"content":"b"}]}`))
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "4.096") {
+		t.Fatalf("combined Discord text overflow = %d %s", response.Code, response.Body.String())
 	}
 }
 

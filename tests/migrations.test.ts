@@ -53,4 +53,12 @@ describe('database migrations', () => {
     expect(attachmentOrdering?.sql).toContain('PARTITION BY submission_id ORDER BY created_at ASC, id ASC');
     expect(attachmentOrdering?.sql).toContain('UNIQUE (submission_id, ordinal)');
   });
+
+  it('enforces Discord-safe image and text totals in the database too', () => {
+    const limits = migrations.find((candidate) => candidate.id === '011_discord_publication_limits');
+
+    expect(limits?.sql).toContain('size_bytes <= 20971520');
+    expect(limits?.sql).toContain('attachment_count > 10 OR total_bytes > 20971520');
+    expect(limits?.sql).toContain('total_characters > 4096');
+  });
 });

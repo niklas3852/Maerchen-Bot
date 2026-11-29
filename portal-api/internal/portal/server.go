@@ -319,8 +319,12 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 		writeError(writer, http.StatusBadRequest, "Der Entwurf konnte nicht gelesen werden.")
 		return
 	}
-	if len([]rune(strings.TrimSpace(input.Title))) > 180 || totalCharacters(input.Parts) > server.config.MaxSubmissionCharacters {
-		writeError(writer, http.StatusBadRequest, "Titel oder Text sind zu lang.")
+	if utf16Length(strings.TrimSpace(input.Title)) > PortalMaxTitleUTF16 {
+		writeError(writer, http.StatusBadRequest, "Der Titel darf höchstens 180 Zeichen haben.")
+		return
+	}
+	if utf16Length(combinedDraftText(input.Parts)) > server.config.MaxSubmissionCharacters {
+		writeError(writer, http.StatusBadRequest, "Der gesamte Text darf höchstens 4.096 Zeichen haben, damit er vollständig in die Discord-Nachricht passt.")
 		return
 	}
 	color, validColor := NormalizeEmbedColor(input.EmbedColor)
@@ -418,6 +422,11 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 	hash := sha256.New()
 	size, err := io.Copy(io.MultiWriter(temporary, hash), io.LimitReader(part, server.config.MaxFileBytes+1))
 	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(writer, http.StatusRequestEntityTooLarge, "Die Datei ist zu groß.")
+			return
+		}
 		internalError(writer, fmt.Errorf("stream upload: %w", err))
 		return
 	}
@@ -472,7 +481,7 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 		internalError(writer, err)
 		return
 	}
-	attachment, err := server.store.AttachUploaded(request.Context(), submissionID, session.User.ID, asset, server.now().Add(24*time.Hour), server.config.MaxFilesPerSubmission)
+	attachment, err := server.store.AttachUploaded(request.Context(), submissionID, session.User.ID, asset, server.now().Add(24*time.Hour), server.config.MaxFilesPerSubmission, server.config.MaxTotalAttachmentBytes)
 	if err != nil {
 		_ = server.blobs.Delete(request.Context(), asset.StorageKey)
 		storeError(writer, err)
@@ -650,6 +659,12 @@ func storeError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusConflict, "Dieser Entwurf kann gerade nicht verändert werden.")
 	case errors.Is(err, ErrUnsupportedAttachment):
 		writeError(writer, http.StatusUnprocessableEntity, "Dieser Entwurf enthält eine nicht unterstützte Datei. Entferne sie bitte und lade stattdessen ein Bild hoch.")
+	case errors.Is(err, ErrDiscordTextLimit):
+		writeError(writer, http.StatusUnprocessableEntity, "Der gesamte Text darf höchstens 4.096 Zeichen haben, damit er vollständig in die Discord-Nachricht passt.")
+	case errors.Is(err, ErrAttachmentLimit):
+		writeError(writer, http.StatusUnprocessableEntity, "Eine Discord-Nachricht kann höchstens 10 Bilder enthalten.")
+	case errors.Is(err, ErrAttachmentTotalLimit):
+		writeError(writer, http.StatusUnprocessableEntity, "Alle Bilder zusammen dürfen höchstens 20 MiB groß sein, damit die Discord-Nachricht sicher versendet werden kann.")
 	default:
 		internalError(writer, err)
 	}
@@ -677,14 +692,6 @@ func validIdempotencyKey(value string) bool {
 		}
 	}
 	return true
-}
-
-func totalCharacters(parts []DraftPartInput) int {
-	total := 0
-	for _, part := range parts {
-		total += len([]rune(part.Content))
-	}
-	return total
 }
 
 func (server *Server) decorateDetail(detail *SubmissionDetail) {

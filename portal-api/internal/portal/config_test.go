@@ -59,6 +59,21 @@ func TestLoadConfigRejectsInvalidPortalRateLimits(t *testing.T) {
 	}
 }
 
+func TestLoadConfigKeepsDiscordHardLimitsWhenHistoricEnvironmentValuesExist(t *testing.T) {
+	config, err := LoadConfig(testEnvironment(map[string]string{
+		"MAX_FILE_BYTES":             "10485760",
+		"MAX_FILES_PER_SUBMISSION":   "20",
+		"MAX_TOTAL_ATTACHMENT_BYTES": "104857600",
+		"MAX_SUBMISSION_CHARACTERS":  "12000",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.MaxFileBytes != DiscordMaxAttachmentBytes || config.MaxFilesPerSubmission != DiscordMaxAttachmentsPerMessage || config.MaxTotalAttachmentBytes != DiscordMaxTotalAttachmentBytes || config.MaxSubmissionCharacters != DiscordMaxEmbedDescriptionUTF16 {
+		t.Fatalf("Discord limits were configurable: %#v", config)
+	}
+}
+
 func TestLoadConfigReadsLocalPortalImagePaths(t *testing.T) {
 	config, err := LoadConfig(testEnvironment(map[string]string{
 		"PORTAL_FAVICON_PATH":            "/images/brand/favicon.png",

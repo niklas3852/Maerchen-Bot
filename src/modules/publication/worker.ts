@@ -8,6 +8,7 @@ import { formatMessage, messages } from '../../config/messages.js';
 import type { ClaimedJob, SubmissionRepository } from '../../db/repository.js';
 import { synchronizeDiscordBotIdentity } from '../../discord/identity.js';
 import { applyDiscordBotPresence } from '../../discord/presence.js';
+import { discordLimits } from '../../discord/limits.js';
 import { moderationMessage, publicMessage } from '../../discord/messages.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import { ObjectStorage } from '../../services/object-storage.js';
@@ -25,6 +26,14 @@ interface WorkerTextChannel {
     fetch(input: { limit: number }): Promise<{ find(predicate: (message: WorkerMessage) => boolean): WorkerMessage | undefined }>;
   };
   send(options: MessageCreateOptions & { files: { attachment: Buffer; name: string }[] }): Promise<{ id: string }>;
+}
+
+class DiscordPayloadPolicyError extends Error {}
+
+function notificationContent(value: string): string {
+  return value.length <= discordLimits.maxMessageContent
+    ? value
+    : value.slice(0, discordLimits.maxMessageContent);
 }
 
 export interface PublicationDiscordClient {
@@ -109,6 +118,16 @@ export class PublicationWorker {
         } catch (error) {
           const message = error instanceof Error ? error.message : 'Unknown worker error';
           this.logger.error({ err: error, jobId: job.id, type: job.type, submissionId: job.submissionId }, 'job failed');
+          if (error instanceof DiscordPayloadPolicyError) {
+            // A malformed legacy record must never turn into an endless retry
+            // loop. New portal writes cannot reach this branch because API and
+            // database-transaction checks enforce the same policy first.
+            if (job.type === 'PUBLISH_SUBMISSION') {
+              await this.repository.markPublicationFailure(job.submissionId, message);
+            }
+            await this.repository.completeJob(job.id);
+            continue;
+          }
           await this.repository.retryJob(job.id, job.attempts, message);
         }
       } catch (error) {
@@ -225,23 +244,15 @@ export class PublicationWorker {
   }
 
   private async notifyAccepted(submission: SubmissionDetail): Promise<void> {
-    const user = await this.client.users.fetch(submission.authorId);
-    await user.send({
-      content: formatMessage(messages.content.notifications.accepted, {
-        reference: submission.reference,
-        publicChannelId: this.config.publicChannelId
-      }),
-      allowedMentions: { parse: [] }
-    });
+    await this.trySendNotification(submission.authorId, formatMessage(messages.content.notifications.accepted, {
+      reference: submission.reference,
+      publicChannelId: this.config.publicChannelId
+    }));
   }
 
   private async notifySubmitted(submissionId: string): Promise<void> {
     const submission = await this.requiredDetail(submissionId);
-    const user = await this.client.users.fetch(submission.authorId);
-    await user.send({
-      content: formatMessage(messages.content.notifications.submitted, { reference: submission.reference }),
-      allowedMentions: { parse: [] }
-    });
+    await this.trySendNotification(submission.authorId, formatMessage(messages.content.notifications.submitted, { reference: submission.reference }));
   }
 
   private async notifyRejected(submissionId: string): Promise<void> {
@@ -249,11 +260,18 @@ export class PublicationWorker {
     if (submission.status !== 'REJECTED') {
       return;
     }
-    const user = await this.client.users.fetch(submission.authorId);
-    await user.send({
-      content: formatMessage(messages.content.notifications.rejected, { reference: submission.reference }),
-      allowedMentions: { parse: [] }
-    });
+    await this.trySendNotification(submission.authorId, formatMessage(messages.content.notifications.rejected, { reference: submission.reference }));
+  }
+
+  private async trySendNotification(authorId: string, content: string): Promise<void> {
+    try {
+      const user = await this.client.users.fetch(authorId);
+      await user.send({ content: notificationContent(content), allowedMentions: { parse: [] } });
+    } catch (error) {
+      // Discord users may disable DMs. This must never requeue or block the
+      // moderation/publication job that has already completed successfully.
+      this.logger.warn({ err: error, authorId }, 'could not deliver Discord status DM');
+    }
   }
 
   private async purgeCancelledContent(submissionId: string): Promise<void> {
@@ -288,6 +306,19 @@ export class PublicationWorker {
   }
 
   private async discordFiles(submission: SubmissionDetail): Promise<{ attachment: Buffer; name: string }[]> {
+    if (submission.attachments.length > discordLimits.maxAttachments) {
+      throw new DiscordPayloadPolicyError(`submission has more than ${discordLimits.maxAttachments} attachments`);
+    }
+    let totalBytes = 0;
+    for (const attachment of submission.attachments) {
+      if (!Number.isSafeInteger(attachment.sizeBytes) || attachment.sizeBytes < 1 || attachment.sizeBytes > discordLimits.maxAttachmentBytes) {
+        throw new DiscordPayloadPolicyError(`attachment ${attachment.id} exceeds Discord's file-size limit`);
+      }
+      totalBytes += attachment.sizeBytes;
+      if (totalBytes > discordLimits.maxTotalAttachmentBytes) {
+        throw new DiscordPayloadPolicyError('submission attachments exceed Discord-safe message request size');
+      }
+    }
     return Promise.all(
       submission.attachments.map(async (attachment) => ({
         attachment: await this.storage.get(attachment.storageKey),

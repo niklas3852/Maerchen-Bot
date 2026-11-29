@@ -8,6 +8,7 @@ import {
 import { buttonStyle, embedColor, formatMessage, messages } from '../config/messages.js';
 import type { SubmissionDetail } from '../domain/submission.js';
 import { createReviewButtonId } from '../utils/interaction-id.js';
+import { discordLimits } from './limits.js';
 
 const textChunkLength = 900;
 const visibleTextChunks = 4;
@@ -22,7 +23,53 @@ function clamp(value: string, limit: number): string {
   if (value.length <= limit) {
     return value;
   }
-  return value.slice(0, Math.max(0, limit - messages.content.submission.ellipsis.length)) + messages.content.submission.ellipsis;
+  const ellipsis = messages.content.submission.ellipsis.slice(0, limit);
+  let end = Math.max(0, limit - ellipsis.length);
+  // Never split a surrogate pair while preserving the UTF-16 limit Discord
+  // applies to its payload strings.
+  if (end > 0 && end < value.length && /[\uD800-\uDBFF]/.test(value.charAt(end - 1)) && /[\uDC00-\uDFFF]/.test(value.charAt(end))) {
+    end -= 1;
+  }
+  return value.slice(0, end) + ellipsis;
+}
+
+class EmbedTextBudget {
+  private remaining = discordLimits.maxEmbedCharacters;
+
+  take(value: string, maximum: number): string {
+    const result = clamp(value, Math.max(0, Math.min(maximum, this.remaining)));
+    this.remaining -= result.length;
+    return result;
+  }
+
+  takeRequiredMarker(value: string, marker: string, maximum: number): string {
+    const limit = Math.max(0, Math.min(maximum, this.remaining));
+    let result = clamp(value, limit);
+    if (!result.includes(marker) && marker.length <= limit) {
+      result = clamp(value, limit - marker.length) + marker;
+    }
+    this.remaining -= result.length;
+    return result;
+  }
+
+  field(name: string, value: string, inline?: boolean): { name: string; value: string; inline?: boolean } | undefined {
+    if (this.remaining < 2) return undefined;
+    const safeName = this.take(name, Math.min(discordLimits.maxEmbedFieldName, this.remaining - 1));
+    const safeValue = this.take(value, discordLimits.maxEmbedFieldValue);
+    if (!safeName || !safeValue) return undefined;
+    return inline === undefined ? { name: safeName, value: safeValue } : { name: safeName, value: safeValue, inline };
+  }
+}
+
+function addBudgetedField(
+  embed: EmbedBuilder,
+  budget: EmbedTextBudget,
+  name: string,
+  value: string,
+  inline?: boolean
+): void {
+  const field = budget.field(name, value, inline);
+  if (field) embed.addFields(field);
 }
 function textChunks(value: string, maximumChunks = visibleTextChunks): { chunks: string[]; truncated: boolean } {
   const visibleLimit = textChunkLength * maximumChunks;
@@ -37,26 +84,25 @@ function textChunks(value: string, maximumChunks = visibleTextChunks): { chunks:
   return { chunks, truncated };
 }
 
-function addReadableTextFields(embed: EmbedBuilder, value: string, maximumChunks = visibleTextChunks): void {
+function addReadableTextFields(embed: EmbedBuilder, budget: EmbedTextBudget, value: string, maximumChunks = visibleTextChunks): void {
   const trimmed = value.trim();
   if (!trimmed) {
     return;
   }
 
   const { chunks, truncated } = textChunks(trimmed, maximumChunks);
-  embed.addFields(
-    chunks.map((chunk, index) => ({
-      name: index === 0
+  for (const [index, chunk] of chunks.entries()) {
+    addBudgetedField(
+      embed,
+      budget,
+      index === 0
         ? messages.content.submission.textField
         : formatMessage(messages.content.submission.textContinuationField, { number: index + 1 }),
-      value: chunk
-    }))
-  );
+      chunk
+    );
+  }
   if (truncated) {
-    embed.addFields({
-      name: messages.content.submission.truncatedField,
-      value: messages.content.submission.truncatedDescription
-    });
+    addBudgetedField(embed, budget, messages.content.submission.truncatedField, messages.content.submission.truncatedDescription);
   }
 }
 
@@ -103,13 +149,13 @@ export function moderationComponents(
         .setCustomId(approve)
         .setStyle(buttonStyle(approveButton.style))
         .setEmoji(approveButton.emoji)
-        .setLabel(approveButton.label)
+        .setLabel(clamp(approveButton.label, discordLimits.maxButtonLabel))
         .setDisabled(disabled),
       new ButtonBuilder()
         .setCustomId(reject)
         .setStyle(buttonStyle(rejectButton.style))
         .setEmoji(rejectButton.emoji)
-        .setLabel(rejectButton.label)
+        .setLabel(clamp(rejectButton.label, discordLimits.maxButtonLabel))
         .setDisabled(disabled)
     )
   ];
@@ -123,29 +169,28 @@ export function moderationMessage(
   const attachmentLabel = submission.attachments.length === 1
     ? messages.content.submission.attachmentOne
     : messages.content.submission.attachmentMany;
+  const budget = new EmbedTextBudget();
   const embed = new EmbedBuilder()
     .setColor(embedColor(messages.colors.orange))
-    .setTitle(formatMessage(messages.content.moderation.newTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }))
-    .setDescription(messages.content.moderation.newDescription)
-    .addFields(
-      { name: messages.content.moderation.referenceField, value: submission.reference, inline: true },
-      {
-        name: messages.content.moderation.submittedByField,
-        value: formatMessage(messages.content.moderation.submittedByValue, {
-          authorTag: submission.authorTag,
-          authorId: submission.authorId
-        }),
-        inline: true
-      },
-      { name: messages.content.moderation.attachmentsField, value: String(submission.attachments.length) + ' ' + attachmentLabel, inline: true }
-    )
-    .setFooter({ text: formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }) })
+    .setTitle(budget.take(formatMessage(messages.content.moderation.newTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }), discordLimits.maxEmbedTitle))
+    .setFooter({ text: budget.takeRequiredMarker(formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }), submission.id, discordLimits.maxEmbedFooter) })
+    .setDescription(budget.take(messages.content.moderation.newDescription, discordLimits.maxEmbedDescription))
     .setTimestamp(submission.createdAt);
 
+  addBudgetedField(embed, budget, messages.content.moderation.referenceField, submission.reference, true);
+  addBudgetedField(
+    embed,
+    budget,
+    messages.content.moderation.submittedByField,
+    formatMessage(messages.content.moderation.submittedByValue, { authorTag: submission.authorTag, authorId: submission.authorId }),
+    true
+  );
+  addBudgetedField(embed, budget, messages.content.moderation.attachmentsField, String(submission.attachments.length) + ' ' + attachmentLabel, true);
+
   if (body) {
-    addReadableTextFields(embed, body);
+    addReadableTextFields(embed, budget, body);
   } else {
-    embed.addFields({ name: messages.content.submission.textField, value: messages.content.submission.attachmentsOnly });
+    addBudgetedField(embed, budget, messages.content.submission.textField, messages.content.submission.attachmentsOnly);
   }
 
   return {
@@ -162,19 +207,19 @@ export function moderationDecisionEmbed(
 ): EmbedBuilder {
   const accepted = decision === 'approved';
   const body = submissionText(submission);
+  const budget = new EmbedTextBudget();
   const embed = new EmbedBuilder()
     .setColor(embedColor(accepted ? messages.colors.green : messages.colors.red))
-    .setTitle(formatMessage(accepted ? messages.content.moderation.approvedTitle : messages.content.moderation.rejectedTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }))
-    .setDescription(accepted ? messages.content.moderation.approvedDescription : messages.content.moderation.rejectedDescription)
-    .addFields(
-      { name: messages.content.moderation.referenceField, value: submission.reference, inline: true },
-      { name: messages.content.moderation.decidedByField, value: moderatorTag, inline: true }
-    )
-    .setFooter({ text: formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }) })
+    .setTitle(budget.take(formatMessage(accepted ? messages.content.moderation.approvedTitle : messages.content.moderation.rejectedTitle, { title: clamp(submission.title ?? messages.content.submission.untitled, 220) }), discordLimits.maxEmbedTitle))
+    .setFooter({ text: budget.takeRequiredMarker(formatMessage(messages.content.moderation.internalReferenceFooter, { submissionId: submission.id }), submission.id, discordLimits.maxEmbedFooter) })
+    .setDescription(budget.take(accepted ? messages.content.moderation.approvedDescription : messages.content.moderation.rejectedDescription, discordLimits.maxEmbedDescription))
     .setTimestamp();
 
+  addBudgetedField(embed, budget, messages.content.moderation.referenceField, submission.reference, true);
+  addBudgetedField(embed, budget, messages.content.moderation.decidedByField, moderatorTag, true);
+
   if (body) {
-    addReadableTextFields(embed, body);
+    addReadableTextFields(embed, budget, body);
   }
   return embed;
 }
@@ -182,12 +227,13 @@ export function moderationDecisionEmbed(
 export function publicMessage(submission: SubmissionDetail): MessageCreateOptions {
   const title = clamp(submission.title ?? messages.content.submission.publicFallbackTitle, 256);
   const body = submissionText(submission);
+  const budget = new EmbedTextBudget();
   const embed = new EmbedBuilder()
     .setColor(embedColor(publicEmbedColor(submission.embedColor)))
-    .setTitle(formatMessage(messages.content.public.title, { title }))
-    .setAuthor({ name: formatMessage(messages.content.public.author, { author: clamp(submission.authorTag, 120) }) })
-    .setDescription(clamp(body || messages.content.submission.attachmentsOnly, 4_096))
-    .setFooter({ text: formatMessage(messages.content.public.footer, { reference: submission.reference }) })
+    .setTitle(budget.take(formatMessage(messages.content.public.title, { title }), discordLimits.maxEmbedTitle))
+    .setAuthor({ name: budget.take(formatMessage(messages.content.public.author, { author: clamp(submission.authorTag, 120) }), discordLimits.maxEmbedAuthor) })
+    .setFooter({ text: budget.takeRequiredMarker(formatMessage(messages.content.public.footer, { reference: submission.reference }), submission.reference, discordLimits.maxEmbedFooter) })
+    .setDescription(budget.take(body || messages.content.submission.attachmentsOnly, discordLimits.maxEmbedDescription))
     .setTimestamp(submission.createdAt);
 
   return {

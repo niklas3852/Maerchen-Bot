@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { embedColor, messages } from '../src/config/messages.js';
 import { moderationMessage, publicMessage } from '../src/discord/messages.js';
+import { discordLimits } from '../src/discord/limits.js';
 import type { SubmissionDetail } from '../src/domain/submission.js';
 
 const submission: SubmissionDetail = {
@@ -69,5 +70,26 @@ describe('Discord message presentation', () => {
     const embed = publicMessage({ ...submission, embedColor: '#5865F2' }).embeds![0]!.toJSON();
 
     expect(embed.color).toBe(0x5865f2);
+  });
+
+  it('keeps every generated public embed within Discord field and aggregate limits', () => {
+    const oversized = publicMessage({
+      ...submission,
+      title: '🎄'.repeat(300),
+      authorTag: '✨'.repeat(300),
+      parts: [{ ...submission.parts[0]!, content: 'x'.repeat(20_000) }]
+    }).embeds![0]!.toJSON();
+    const fieldCharacters = (oversized.fields ?? []).reduce((total, field) => total + field.name.length + field.value.length, 0);
+    const totalCharacters = (oversized.title?.length ?? 0)
+      + (oversized.description?.length ?? 0)
+      + (oversized.author?.name?.length ?? 0)
+      + (oversized.footer?.text?.length ?? 0)
+      + fieldCharacters;
+
+    expect(oversized.title?.length).toBeLessThanOrEqual(discordLimits.maxEmbedTitle);
+    expect(oversized.description?.length).toBeLessThanOrEqual(discordLimits.maxEmbedDescription);
+    expect(oversized.author?.name?.length).toBeLessThanOrEqual(discordLimits.maxEmbedAuthor);
+    expect(oversized.footer?.text?.length).toBeLessThanOrEqual(discordLimits.maxEmbedFooter);
+    expect(totalCharacters).toBeLessThanOrEqual(discordLimits.maxEmbedCharacters);
   });
 });
