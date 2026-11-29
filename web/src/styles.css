@@ -74,6 +74,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .portal-shell { position: relative; isolation: isolate; background: radial-gradient(ellipse 88% 58% at 72% -8%, rgb(218 240 255 / 42%), transparent 74%), #fbfdff; }
 .portal-stars { position: absolute; z-index: 0; inset: 0; overflow: hidden; pointer-events: none; opacity: .28; }
 .portal-stars span { position: absolute; color: rgb(92 151 190 / 36%); line-height: 1; text-shadow: 0 0 12px rgb(178 220 246 / 36%); animation: star-twinkle 5.4s ease-in-out infinite; }
+.empty-state > span { display: inline-block; animation: star-twinkle 5.4s ease-in-out infinite; }
 .portal-stars span:nth-child(3n) { color: rgb(129 180 215 / 30%); animation-name: star-drift; animation-duration: 8.2s; }
 .portal-stars span:nth-child(4n) { animation-delay: -3.1s; }
 .portal-stars span:nth-child(5n) { animation-delay: -5.6s; }
