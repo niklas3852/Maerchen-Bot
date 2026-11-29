@@ -37,6 +37,9 @@ describe('immutable release pipeline contract', () => {
     expect(workflow).toContain('Reuse an existing immutable manifest before building');
     expect(workflow).toContain('scripts/create-release-manifest.mjs --validate');
     expect(workflow).toContain("steps.existing_release.outputs.exists != 'true'");
+    expect(workflow).toContain('--draft=false');
+    expect(workflow).toContain('--cleanup-tag');
+    expect(workflow).toContain('Existing release is missing its immutable manifest; refusing to replace it.');
     expect(workflow).toContain('ghcr.io/niklas3852/maerchen-bot');
     expect(workflow).toContain('ghcr.io/niklas3852/maerchen-portal');
     expect(workflow).toContain('tags: ${{ env.BOT_IMAGE }}:${{ env.RELEASE_SHA }}');

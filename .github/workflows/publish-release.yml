@@ -54,14 +54,33 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            mkdir -p published-manifest
-            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --dir published-manifest
-            node scripts/create-release-manifest.mjs --validate published-manifest/release-manifest.json
-            release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
-            {
-              echo "exists=true"
-              echo "release_url=$release_url"
-            } >> "$GITHUB_OUTPUT"
+            release="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,name,url,assets)"
+            is_draft="$(printf '%s' "$release" | jq -r .isDraft)"
+            release_name="$(printf '%s' "$release" | jq -r .name)"
+            manifest_assets="$(printf '%s' "$release" | jq '[.assets[] | select(.name == "release-manifest.json")] | length')"
+            if [ "$manifest_assets" -ne 1 ]; then
+              if [ "$is_draft" = true ] && [ "$release_name" = "Immutable release $RELEASE_SHA" ]; then
+                gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+                echo "Discarded an incomplete pipeline draft before rebuilding it."
+                echo "exists=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "Existing release is missing its immutable manifest; refusing to replace it." >&2
+                exit 1
+              fi
+            else
+              mkdir -p published-manifest
+              gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --dir published-manifest
+              node scripts/create-release-manifest.mjs --validate published-manifest/release-manifest.json
+              if [ "$is_draft" = true ]; then
+                gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+                echo "Published the validated draft immutable release."
+              fi
+              release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+              {
+                echo "exists=true"
+                echo "release_url=$release_url"
+              } >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
