@@ -1,0 +1,171 @@
+name: Publish immutable release
+
+on:
+  workflow_run:
+    workflows:
+      - CI quality gate
+    branches:
+      - main
+    types:
+      - completed
+
+# Releases are deliberately serialized. A later validated main commit waits
+# rather than cancelling a package publish half-way through.
+concurrency:
+  group: immutable-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish immutable images and manifest
+    # workflow_run receives a write-capable token. Only accept the successful
+    # CI run produced by a push to this repository's protected main branch;
+    # never execute a pull request or a fork with these permissions.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      deployments: write
+      packages: write
+    env:
+      BOT_IMAGE: ghcr.io/niklas3852/maerchen-bot
+      PORTAL_IMAGE: ghcr.io/niklas3852/maerchen-portal
+      RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+      RELEASE_CREATED_AT: ${{ github.event.workflow_run.updated_at }}
+      RELEASE_TAG: release-${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to the GitHub Container Registry
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and publish the bot image
+        id: bot
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          push: true
+          tags: ${{ env.BOT_IMAGE }}:${{ env.RELEASE_SHA }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.RELEASE_SHA }}
+            org.opencontainers.image.licenses=MIT
+      - name: Build and publish the portal image
+        id: portal
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: portal-api/Dockerfile
+          push: true
+          tags: ${{ env.PORTAL_IMAGE }}:${{ env.RELEASE_SHA }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.RELEASE_SHA }}
+            org.opencontainers.image.licenses=MIT
+      - name: Create immutable release manifest
+        env:
+          BOT_IMAGE_DIGEST: ${{ steps.bot.outputs.digest }}
+          PORTAL_IMAGE_DIGEST: ${{ steps.portal.outputs.digest }}
+          RELEASE_MANIFEST_PATH: release-manifest.json
+        run: node scripts/create-release-manifest.mjs
+      - name: Publish the release manifest without replacing an existing release
+        id: release_manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir -p published-manifest
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --dir published-manifest
+            cmp --silent release-manifest.json published-manifest/release-manifest.json
+            echo "Existing immutable manifest matches this release exactly."
+          else
+            gh release create "$RELEASE_TAG" release-manifest.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$RELEASE_SHA" \
+              --title "Immutable release $RELEASE_SHA" \
+              --notes "Images and the release manifest were published after the protected main CI gate. This release is pending the Phase 3 pull-based production agent; no server has been changed by this workflow."
+          fi
+          release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+          echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
+      - name: Record the pending production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_URL: ${{ steps.release_manifest.outputs.release_url }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE' > deployment-request.json
+          import { writeFileSync } from 'node:fs';
+
+          writeFileSync('deployment-request.json', `${JSON.stringify({
+            ref: process.env.RELEASE_SHA,
+            environment: 'production',
+            description: 'Immutable release manifest published; production remains unchanged until the Phase 3 pull-based agent runs.',
+            auto_merge: false,
+            required_contexts: [],
+            transient_environment: false,
+            production_environment: true,
+            payload: JSON.stringify({ schemaVersion: 1, releaseTag: process.env.RELEASE_TAG })
+          })}\n`);
+          NODE
+          deployment_id="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/deployments" --input deployment-request.json --jq .id)"
+          node --input-type=module <<'NODE' > deployment-status.json
+          import { writeFileSync } from 'node:fs';
+
+          writeFileSync('deployment-status.json', `${JSON.stringify({
+            state: 'pending',
+            environment: 'production',
+            environment_url: 'https://adventsspecial.de',
+            log_url: process.env.RELEASE_URL,
+            description: 'Immutable images and manifest are ready. The production host will consume this only in Phase 3.',
+            auto_inactive: false
+          })}\n`);
+          NODE
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/deployments/${deployment_id}/statuses" --input deployment-status.json >/dev/null
+
+  prune-orphaned-package-versions:
+    name: retain immutable release images
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Delete only untagged package versions older than 30 days
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          cutoff_epoch="$(date --utc --date='30 days ago' +%s)"
+          for package in maerchen-bot maerchen-portal; do
+            mapfile -t stale_versions < <(
+              gh api --paginate --slurp "/users/${GH_OWNER}/packages/container/${package}/versions?per_page=100" \
+                | jq -r --argjson cutoff "$cutoff_epoch" '
+                    .[]
+                    | .[]
+                    | select((.metadata.container.tags // []) | length == 0)
+                    | select((.created_at | fromdateiso8601) < $cutoff)
+                    | .id
+                  '
+            )
+            for version_id in "${stale_versions[@]}"; do
+              gh api --method DELETE "/users/${GH_OWNER}/packages/container/${package}/versions/${version_id}"
+            done
+          done

@@ -57,6 +57,16 @@ Das Portal meldet sich erst als bereit, wenn Datenbank, S3-kompatibler Speicher 
 
 Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRYPTION=none`, weil dort ohne eingerichteten KMS keine vom Client angeforderte Serververschlüsselung möglich ist. Bei einem S3-Anbieter oder MinIO mit konfiguriertem KMS kann die Variable auf `AES256` gesetzt werden. Die Verschlüsselung des Speichervolumes und der Zugriff auf den Bucket gehören unabhängig davon zum Serverbetrieb.
 
+## Unveränderliche Releases
+
+Ein erfolgreicher CI-Lauf für einen Push nach `main` startet getrennt davon die Release-Pipeline. Sie baut den Bot-/Worker- und Portal-Container erneut aus exakt diesem Commit, veröffentlicht sie mit dem vollständigen Git-SHA als Navigations-Tag in GHCR und erzeugt eine GitHub-Release-Datei `release-manifest.json`. Das Manifest enthält ausschließlich die beiden unveränderlichen `@sha256`-Image-Referenzen, den Commit und den CI-Zeitstempel. `latest` und `main` sind niemals Quelle eines Phase-2-Release-Manifests.
+
+Die Pipeline akzeptiert ausschließlich erfolgreiche CI-Läufe aus diesem Repository und von `main`; Pull Requests, Forks und Produktionszugangsdaten erhalten keine Veröffentlichungsrechte. Die Container tragen außerdem den Quell-Repository- und Commit-Label, damit GHCR sie mit diesem Repository verknüpft. Die Pakete bleiben bei der ersten Veröffentlichung absichtlich privat – die spätere Pull-basierte Server-Automatisierung erhält in Phase 3 bei Bedarf nur ein separates, lokal gespeichertes Leserecht.
+
+Phase 2 verändert den laufenden Server nicht. Sie erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen wahrheitsgemäß als `pending` markierten GitHub-Production-Deployment-Eintrag. Erst der in Phase 3 vorgesehene Server-Agent darf diese Digest-Referenzen ziehen und produktiv aktivieren. Dadurch kann das Veröffentlichen selbst keinen Live-Ausfall auslösen.
+
+Nach jeder Veröffentlichung entfernt die Pipeline ausschließlich ungetaggte GHCR-Versionen, die älter als 30 Tage sind. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden niemals durch diese Phase gelöscht. Eine zustandsbewusste Bereinigung alter Release-Digests folgt erst, wenn Phase 3 den aktiven und den Rollback-Stand auf dem Server protokolliert.
+
 ## Texte und Gestaltung
 
 Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/message_config.json`. Die Datei enthält nur noch Moderation, öffentliche Veröffentlichung und die drei Status-DMs (eingegangen, veröffentlicht, abgelehnt) – keine Commands, Chat-Texte oder Einsendeformulare. Platzhalter wie `{{title}}`, `{{reference}}` und `{{publicChannelId}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Dienst bewusst nicht mit einer unvollständigen Oberfläche.
