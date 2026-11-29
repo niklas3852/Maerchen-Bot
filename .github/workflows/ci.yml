@@ -22,7 +22,7 @@ jobs:
       - run: npm test
       - run: npm --prefix web test
       - run: npm run build
-      - run: npm --prefix web build
+      - run: npm --prefix web run build
 
   container:
     runs-on: ubuntu-latest
