@@ -550,7 +550,7 @@ async function reviewDraft(): Promise<void> {
 
 async function confirmAndSubmitDraft(): Promise<void> {
   const confirmed = window.confirm(
-    'Wirklich an das Team senden?\n\nDanach ist diese Version geschützt und erscheint wie bisher zur Moderation im Discord-Channel.'
+    'Möchtest du deine Einsendung an das Team senden?\n\nDie Moderatoren der Marmeladenoma werden deine Einsendung lediglich prüfen, ob sie unseren Richtlinien entspricht und anschließend automatisiert veröffentlichen.'
   );
   if (!confirmed) return;
   await submitDraft();

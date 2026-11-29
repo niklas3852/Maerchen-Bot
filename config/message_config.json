@@ -55,7 +55,7 @@
       "footer": "🎁 Einsendung {{reference}}"
     },
     "notifications": {
-      "submitted": "📨 **Deine Einsendung ist beim Team angekommen.** Wir schauen sie uns jetzt in Ruhe an und melden uns hier wieder, sobald es eine Entscheidung gibt. ✨",
+      "submitted": "📨 **Deine Einsendung ist beim Team angekommen.** Wir schauen sie uns jetzt in Ruhe an und melden uns bei dir, sobald wir deine Einsendung auf unsere Richtlinien geprüft haben. ✨",
       "accepted": "🌟 **Deine Einsendung wurde veröffentlicht!** Du findest sie jetzt im Kanal <#{{publicChannelId}}>. Danke, dass du unser Märchenland mit deiner Idee ein bisschen schöner gemacht hast! 🎄✨",
       "rejected": "🧡 **Vielen Dank für deine Einsendung!** Dieses Mal wird sie leider nicht veröffentlicht. Wir haben uns trotzdem sehr über deine Idee gefreut und wünschen dir eine wundervolle Adventszeit. ⛄️✨"
     }
