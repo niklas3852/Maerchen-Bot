@@ -158,8 +158,8 @@ button, .button { box-shadow: none !important; }
 @media (max-width: 760px) { .portal-shell .sidebar { border-right: 0; border-bottom: 1px solid var(--line); } }
 
 /* Die Begrüßung und alle Kategorien verwenden bewusst dieselbe, kompaktere Stufe. */
-.welcome h1 { font-size: clamp(34px, 3.8vw, 48px); }
-@media (max-width: 760px) { .welcome h1 { font-size: 34px; } }
+.welcome h1 { font-size: clamp(30px, 3.3vw, 42px); }
+@media (max-width: 760px) { .welcome h1 { font-size: 30px; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto!important; animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; } }
 
