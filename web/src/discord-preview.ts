@@ -1,5 +1,5 @@
 export const discordBot = {
-  name: 'Marmelade'
+  name: 'Märchen'
 } as const;
 
 export const discordEmbedColors = [

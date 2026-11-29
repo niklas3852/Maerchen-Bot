@@ -10,6 +10,7 @@ describe('eingereichte Discord-Vorschau', () => {
   it('verwendet im Entwurf und auf der Profilseite dieselbe Discord-Komponente', () => {
     expect(appSource).toContain("import DiscordPreview from './components/DiscordPreview.vue';");
     expect(appSource.match(/<DiscordPreview v-if=\"serverPreview\"/g)).toHaveLength(2);
+    expect(previewSource).toContain('{{ discordBot.name }}');
     expect(appSource).toMatch(
       /<section class=\"read-only-content submitted-preview\"[\s\S]*?<h2 id=\"submitted-preview-title\">Eingereichte Version<\/h2><DiscordPreview v-if=\"serverPreview\" :preview=\"serverPreview\" :avatar-url=\"discordBotAvatarUrl\" \/>/
     );

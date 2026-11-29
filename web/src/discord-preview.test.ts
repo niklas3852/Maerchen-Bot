@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { defaultDiscordEmbedColor, discordEmbedColors } from './discord-preview';
+import { defaultDiscordEmbedColor, discordBot, discordEmbedColors } from './discord-preview';
 
-describe('Discord embed colour palette', () => {
+describe('Discord-Vorschau', () => {
+  it('zeigt den Bot in jeder Vorschau als Märchen an', () => {
+    expect(discordBot.name).toBe('Märchen');
+  });
+
   it('offers the Christmas palette with Marmeladenrot as the default', () => {
     expect(discordEmbedColors).toEqual([
       { value: '#B52F52', label: 'Marmeladenrot' },
