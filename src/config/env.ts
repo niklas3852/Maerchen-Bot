@@ -25,6 +25,7 @@ const scalarSchema = z.object({
   nodeEnv: z.enum(['development', 'test', 'production']).default('development'),
   logLevel: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   discordGuildId: z.string().regex(/^\d+$/),
+  adminUserId: z.string().regex(/^\d+$/).optional(),
   moderationChannelId: z.string().regex(/^\d+$/),
   publicChannelId: z.string().regex(/^\d+$/),
   moderatorRoleIds: z.array(z.string().regex(/^\d+$/)).min(1),
@@ -73,6 +74,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     nodeEnv: source.NODE_ENV ?? 'development',
     logLevel: source.LOG_LEVEL ?? 'info',
     discordGuildId: source.DISCORD_GUILD_ID,
+    adminUserId: source.ADMIN_USER_ID,
     moderationChannelId: source.MODERATION_CHANNEL_ID,
     publicChannelId: source.PUBLIC_CHANNEL_ID,
     moderatorRoleIds: csv(source.MODERATOR_ROLE_IDS ?? ''),
@@ -88,6 +90,10 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     rejectedRetentionDays: integer(source.REJECTED_RETENTION_DAYS, 30),
     healthPort: integer(source.HEALTH_PORT, 3000)
   });
+
+  if (parsed.nodeEnv === 'production' && !parsed.adminUserId) {
+    throw new Error('Missing required production configuration: ADMIN_USER_ID');
+  }
 
   return {
     ...parsed,

@@ -11,6 +11,9 @@ x-bot-environment: &bot-environment
   # Used only by the one-time discord:clear-commands maintenance command.
   DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID}
   DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+  # Non-secret Discord user ID used for production operations notifications.
+  # The application refuses to start in production when it is absent or malformed.
+  ADMIN_USER_ID: ${ADMIN_USER_ID:-}
   MODERATION_CHANNEL_ID: ${MODERATION_CHANNEL_ID}
   PUBLIC_CHANNEL_ID: ${PUBLIC_CHANNEL_ID}
   MODERATOR_ROLE_IDS: ${MODERATOR_ROLE_IDS}
@@ -74,7 +77,7 @@ x-portal-secrets: &portal-secrets
 
 services:
   postgres:
-    image: postgres:latest
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     environment:
       POSTGRES_DB: maerchen
       POSTGRES_USER: maerchen
@@ -93,7 +96,7 @@ services:
       - no-new-privileges:true
 
   clamav:
-    image: clamav/clamav:latest-debian
+    image: clamav/clamav:1.5.5-debian@sha256:85f35b3eee903dbd96c5ca250c5aa13d230d97987c0f876f7d46f001f9414239
     healthcheck:
       test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null 2>&1"]
       interval: 15s
@@ -213,7 +216,7 @@ services:
       - no-new-privileges:true
 
   minio:
-    image: pgsty/silo:latest
+    image: pgsty/silo@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     profiles: ["local-storage"]
     command: server /data --console-address ":9001"
     environment:
