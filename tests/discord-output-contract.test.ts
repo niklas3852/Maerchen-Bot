@@ -9,7 +9,7 @@ import { baselineSubmission } from './fixtures/submission.js';
 const signingSecret = 'baseline-contract-signing-secret';
 
 describe('Discord-Ausgabe-Vertrag', () => {
-  it('erzeugt die unveränderte Moderationskarte für Text, Bild und PDF', () => {
+  it('erzeugt die Moderationskarte für Text und Bilder', () => {
     const message = moderationMessage(baselineSubmission, signingSecret);
     const embed = message.embeds![0]!.toJSON();
 
@@ -23,7 +23,7 @@ describe('Discord-Ausgabe-Vertrag', () => {
       fields: [
         { name: '🔖 Referenz', value: 'M-2026-WINTER01', inline: true },
         { name: '👤 Eingesendet von', value: 'Winterfeder (987654321098765432)', inline: true },
-        { name: '📎 Anhänge', value: '2 Dateien', inline: true },
+        { name: '📎 Anhänge', value: '2 Bilder', inline: true },
         { name: '📖 Text', value: 'Unter dem Apfelbaum stand eine kleine Laterne und wartete auf den ersten Schnee.\n\nAls die Flocken kamen, leuchtete sie den Spatzen den Weg nach Hause.' }
       ]
     });

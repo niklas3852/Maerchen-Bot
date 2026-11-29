@@ -502,7 +502,7 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	var unsupportedAttachmentCount int
 	if err := transaction.QueryRow(ctx, `
 		SELECT COUNT(*) FROM attachments
-		WHERE submission_id = $1 AND detected_mime NOT IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+		WHERE submission_id = $1 AND detected_mime NOT IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif')
 	`, submissionID).Scan(&unsupportedAttachmentCount); err != nil {
 		return Submission{}, false, err
 	}

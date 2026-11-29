@@ -15,14 +15,14 @@
     "submission": {
       "untitled": "Ohne Titel",
       "publicFallbackTitle": "Ein Adventsgruß für euch",
-      "attachmentOne": "Datei",
-      "attachmentMany": "Dateien",
+      "attachmentOne": "Bild",
+      "attachmentMany": "Bilder",
       "textField": "📖 Text",
       "textContinuationField": "📖 Text · Fortsetzung {{number}}",
       "truncatedField": "📝 Hinweis",
       "truncatedDescription": "Dieser Ausschnitt ist hier gekürzt – die vollständige Einsendung ist natürlich sicher gespeichert. ✨",
       "attachmentsField": "📎 Anhänge",
-      "attachmentsOnly": "Zu dieser Einsendung gehören Bilder oder Dateien. 📎",
+      "attachmentsOnly": "Zu dieser Einsendung gehören Bilder. 📎",
       "ellipsis": "…"
     },
     "moderation": {

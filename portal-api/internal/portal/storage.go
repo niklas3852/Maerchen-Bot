@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"path"
@@ -74,6 +75,7 @@ var allowedImageMimeTypes = map[string]struct{}{
 	"image/png":  {},
 	"image/webp": {},
 	"image/gif":  {},
+	"image/avif": {},
 }
 
 func IsAllowedImageMime(value string) bool {
@@ -91,9 +93,46 @@ func DetectMime(body []byte) (string, error) {
 		return "image/gif", nil
 	case len(body) >= 12 && bytes.Equal(body[:4], []byte("RIFF")) && bytes.Equal(body[8:12], []byte("WEBP")):
 		return "image/webp", nil
+	case isAVIF(body):
+		return "image/avif", nil
 	default:
 		return "", fmt.Errorf("file format is not allowed")
 	}
+}
+
+// AVIF uses the ISO base media file format. Its mandatory ftyp box identifies
+// the file as AVIF when either its major or one of its compatible brands is
+// avif (still image) or avis (image sequence).
+func isAVIF(body []byte) bool {
+	if len(body) < 16 || !bytes.Equal(body[4:8], []byte("ftyp")) {
+		return false
+	}
+	boxSize := uint64(binary.BigEndian.Uint32(body[:4]))
+	payloadStart := 8
+	if boxSize == 1 {
+		if len(body) < 24 {
+			return false
+		}
+		boxSize = binary.BigEndian.Uint64(body[8:16])
+		payloadStart = 16
+	}
+	if boxSize < uint64(payloadStart+8) || boxSize > uint64(len(body)) {
+		return false
+	}
+	brands := body[payloadStart:int(boxSize)]
+	if isAVIFBrand(brands[:4]) {
+		return true
+	}
+	for offset := 8; offset+4 <= len(brands); offset += 4 {
+		if isAVIFBrand(brands[offset : offset+4]) {
+			return true
+		}
+	}
+	return false
+}
+
+func isAVIFBrand(brand []byte) bool {
+	return bytes.Equal(brand, []byte("avif")) || bytes.Equal(brand, []byte("avis"))
 }
 
 var unsafeNameCharacters = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)

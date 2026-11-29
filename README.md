@@ -22,7 +22,7 @@ Das Portal ist der einzige Einsendeweg. Beim Absenden legt die Portal-API in ein
 
 Der Gateway-Bot benötigt ausschließlich den `Guilds`-Intent. Die privilegierten Intents `Message Content` und `Direct Messages` werden nicht verwendet. Damit kann der Bot keine eingehenden Nachrichten verarbeiten; der Worker kann weiterhin gezielt Status-DMs versenden.
 
-Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationskanal und Moderationsrolle gebunden. Entscheidungen, Veröffentlichungen und Bereinigungen bleiben in PostgreSQL nachvollziehbar. Dateien liegen in einem privaten S3-kompatiblen Speicher und werden vor der Moderation durch die Portal-API geprüft.
+Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationskanal und Moderationsrolle gebunden. Entscheidungen, Veröffentlichungen und Bereinigungen bleiben in PostgreSQL nachvollziehbar. Anhänge liegen in einem privaten S3-kompatiblen Speicher und werden vor der Moderation durch die Portal-API geprüft. Das Portal akzeptiert ausschließlich Bilder in JPEG, PNG (auch APNG), WebP, GIF oder AVIF; PDFs, Videos und andere Dokumente werden abgewiesen.
 
 ## Betrieb mit Docker
 

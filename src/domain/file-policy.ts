@@ -3,7 +3,7 @@ const allowedMimeTypes = new Set([
   'image/png',
   'image/webp',
   'image/gif',
-  'application/pdf'
+  'image/avif'
 ]);
 
 export function isAllowedMimeType(mimeType: string): boolean {

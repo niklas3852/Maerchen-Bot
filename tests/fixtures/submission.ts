@@ -59,16 +59,16 @@ export const baselineSubmission: SubmissionDetail = {
     {
       id: '46bf6d97-b8ec-47a3-a3b9-a2ceec67caef',
       submissionId: '6b792d5e-27ac-47f6-8b87-8b5c01084ea0',
-      sourceMessageId: 'pdf-source',
+      sourceMessageId: 'avif-source',
       origin: 'WEB_PORTAL',
-      sourceId: 'pdf-source',
-      originalName: 'winterlied.pdf',
-      safeName: 'winterlied.pdf',
-      declaredMime: 'application/pdf',
-      detectedMime: 'application/pdf',
+      sourceId: 'avif-source',
+      originalName: 'winterhimmel.avif',
+      safeName: 'winterhimmel.avif',
+      declaredMime: 'image/avif',
+      detectedMime: 'image/avif',
       sizeBytes: 8_112,
       sha256: 'b'.repeat(64),
-      storageKey: 'submissions/6b792d5e/winterlied.pdf',
+      storageKey: 'submissions/6b792d5e/winterhimmel.avif',
       scanStatus: 'CLEAN',
       createdAt: new Date('2026-11-28T12:03:00.000Z')
     }

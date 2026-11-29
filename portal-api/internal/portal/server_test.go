@@ -208,6 +208,34 @@ func TestUploadRequiresSessionCSRFAndScansBeforePersisting(t *testing.T) {
 	}
 }
 
+func TestUploadAcceptsAVIFAndPersistsItsDetectedMimeType(t *testing.T) {
+	store := seededStore()
+	blobs := &fakeBlobStore{}
+	scanner := &fakeScanner{}
+	server := testServer(store, blobs, scanner)
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	file, err := writer.CreateFormFile("file", "winterhimmel.avif")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = file.Write([]byte{0, 0, 0, 20, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0, 0, 0, 0, 'm', 'i', 'f', '1'})
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/api/submissions/submission-1/uploads", body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusCreated || scanner.calls != 1 || len(blobs.body) == 0 || store.asset.Mime != "image/avif" {
+		t.Fatalf("unexpected AVIF upload result: status=%d scanner=%d asset=%#v", response.Code, scanner.calls, store.asset)
+	}
+}
+
 func TestUploadRejectsLockedDraftBeforeScanning(t *testing.T) {
 	store := seededStore()
 	store.detail.Status = StatusInReview

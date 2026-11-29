@@ -2,13 +2,14 @@ export const acceptedImageMimeTypes = [
   'image/jpeg',
   'image/png',
   'image/webp',
-  'image/gif'
+  'image/gif',
+  'image/avif'
 ] as const;
 
-const acceptedImageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif'] as const;
+const acceptedImageExtensions = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'] as const;
 
 export const imageUploadAccept = acceptedImageMimeTypes.join(',');
-export const imageUploadDescription = 'JPEG, PNG, WebP oder GIF';
+export const imageUploadDescription = 'JPEG, PNG, WebP, GIF oder AVIF';
 
 /**
  * Browsers occasionally omit the MIME type for photos selected from a local

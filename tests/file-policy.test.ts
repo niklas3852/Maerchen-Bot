@@ -5,7 +5,8 @@ import { isAllowedMimeType, safeFileName } from '../src/domain/file-policy.js';
 describe('file policy', () => {
   it('only permits the documented attachment types', () => {
     expect(isAllowedMimeType('image/png')).toBe(true);
-    expect(isAllowedMimeType('application/pdf')).toBe(true);
+    expect(isAllowedMimeType('image/avif')).toBe(true);
+    expect(isAllowedMimeType('application/pdf')).toBe(false);
     expect(isAllowedMimeType('application/x-msdownload')).toBe(false);
   });
 

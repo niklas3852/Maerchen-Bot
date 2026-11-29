@@ -377,7 +377,7 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 	}
 	part, err := nextFilePart(reader)
 	if err != nil {
-		writeError(writer, http.StatusBadRequest, "Bitte wähle eine Datei aus.")
+		writeError(writer, http.StatusBadRequest, "Bitte wähle ein Bild aus.")
 		return
 	}
 	defer part.Close()
@@ -403,7 +403,11 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 		internalError(writer, err)
 		return
 	}
-	header := make([]byte, 12)
+	// AVIF files use an ISO base-media header whose compatible brands occur
+	// after the initial 12 bytes. This bounded read remains small while letting
+	// us verify the actual media type rather than trusting the filename or MIME
+	// type supplied by the browser.
+	header := make([]byte, 64*1024)
 	count, headerErr := io.ReadFull(temporary, header)
 	if headerErr != nil && !errors.Is(headerErr, io.EOF) && !errors.Is(headerErr, io.ErrUnexpectedEOF) {
 		internalError(writer, headerErr)
@@ -411,7 +415,7 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 	}
 	mime, err := DetectMime(header[:count])
 	if err != nil {
-		writeError(writer, http.StatusUnsupportedMediaType, "Erlaubt sind ausschließlich Bilder im Format JPEG, PNG, WebP oder GIF.")
+		writeError(writer, http.StatusUnsupportedMediaType, "Erlaubt sind ausschließlich Bilder im Format JPEG, PNG, WebP, GIF oder AVIF.")
 		return
 	}
 	if _, err := temporary.Seek(0, io.SeekStart); err != nil {

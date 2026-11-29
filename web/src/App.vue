@@ -339,7 +339,7 @@ async function handleFiles(event: Event): Promise<void> {
       name: file.name,
       progress: 0,
       state: 'failed',
-      error: 'Bitte wähle ein Bild im Format JPEG, PNG, WebP oder GIF.'
+      error: 'Bitte wähle ein Bild im Format JPEG, PNG, WebP, GIF oder AVIF.'
     });
   }
   if (imageFiles.length === 0) return;
@@ -575,7 +575,7 @@ function messageFor(error: unknown, fallback: string): string { return error ins
                     <p class="discord-embed__copy">{{ serverPreview.moderationState }}</p>
                     <div class="discord-embed__fields">
                       <span><b>🔖 Referenz</b>{{ serverPreview.reference }}</span>
-                      <span><b>📎 Anhänge</b>{{ serverPreview.attachments.length }} Datei{{ serverPreview.attachments.length === 1 ? '' : 'en' }}</span>
+                      <span><b>📎 Anhänge</b>{{ serverPreview.attachments.length }} Bild{{ serverPreview.attachments.length === 1 ? '' : 'er' }}</span>
                     </div>
                     <p v-if="serverPreview.text" class="discord-embed__excerpt">📖 {{ serverPreview.text }}</p>
                   </div>

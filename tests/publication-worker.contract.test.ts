@@ -116,7 +116,7 @@ describe('PublicationWorker-Vertrag', () => {
     ]);
   });
 
-  it('erstellt für eine Einsendung in Prüfung genau eine Moderationskarte mit allen Dateien', async () => {
+  it('erstellt für eine Einsendung in Prüfung genau eine Moderationskarte mit allen Bildern', async () => {
     const harness = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null }));
 
     await harness.dispatch(job('SEND_MODERATION_CARD'));
@@ -125,7 +125,7 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.moderationMessages).toHaveLength(1);
     expect(harness.moderationMessages[0]!.files).toEqual([
       { attachment: Buffer.from('stored:submissions/6b792d5e/laterne-im-schnee.png'), name: 'laterne-im-schnee.png' },
-      { attachment: Buffer.from('stored:submissions/6b792d5e/winterlied.pdf'), name: 'winterlied.pdf' }
+      { attachment: Buffer.from('stored:submissions/6b792d5e/winterhimmel.avif'), name: 'winterhimmel.avif' }
     ]);
     expect(harness.repository.recordModerationMessage).toHaveBeenCalledWith(baselineSubmission.id, 'moderation-message-1');
   });
