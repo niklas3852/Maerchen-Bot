@@ -63,6 +63,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .list-header { align-items: center; min-height: 46px; padding: 0 16px 11px; border-bottom: 1px solid var(--line-strong); color: var(--ink-soft); font-size: 11px; font-weight: 650; letter-spacing: 0; text-transform: none; }
 .hub-list { --submission-table-rule: 1px solid rgb(23 23 20 / 24%); }
 .hub-list:not(.hub-list--empty), .hub-list:not(.hub-list--empty) .list-header { border-bottom: var(--submission-table-rule); }
+.welcome-info { width: min(100%, 520px); margin: 0 auto clamp(32px, 4vw, 48px); }
+.welcome-info h2 { margin: 0; font-family: var(--display); font-size: 27px; font-weight: 400; letter-spacing: -.03em; }
+.welcome-info p { margin: 12px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
 .list-header > span { min-width: 0; line-height: 1.2; }
 .list-header > span:first-child { color: var(--ink); font-size: 13px; font-weight: 800; }
 .list-header > span:nth-child(2), .list-header > span:nth-child(3) { padding-left: 14px; border-left: 1px solid var(--line); }
