@@ -79,4 +79,21 @@ describe('immutable release manifest', () => {
       botImage: `ghcr.io/other-owner/maerchen-bot@${baseEnvironment.BOT_IMAGE_DIGEST}`
     }, { botImage: baseEnvironment.BOT_IMAGE })).toThrow();
   });
+
+  it('validates the stored manifest through the same CLI mode used by the release workflow', () => {
+    const directory = createTemporaryDirectory();
+    const outputPath = join(directory, 'release-manifest.json');
+
+    execFileSync(process.execPath, [scriptPath], {
+      cwd: directory,
+      env: { ...baseEnvironment, RELEASE_MANIFEST_PATH: outputPath },
+      stdio: 'pipe'
+    });
+
+    expect(() => execFileSync(process.execPath, [scriptPath, '--validate', outputPath], {
+      cwd: directory,
+      env: baseEnvironment,
+      stdio: 'pipe'
+    })).not.toThrow();
+  });
 });
