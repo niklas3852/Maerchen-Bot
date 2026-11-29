@@ -24,13 +24,21 @@ describe('production hardening contract', () => {
     const portalDockerfile = repositoryFile('portal-api/Dockerfile');
     const stages = [...`${botDockerfile}\n${portalDockerfile}`.matchAll(/^FROM\s+(\S+)/gm)].map((match) => match[1]);
 
-    expect(stages).toHaveLength(5);
+    expect(stages).toHaveLength(6);
     expect(stages.every((image) => image.includes('@sha256:'))).toBe(true);
-    expect(botDockerfile).toContain('node:26.13.1-bookworm-slim@sha256:');
-    expect(botDockerfile).toContain('install -d --mode=0755 --owner=bot --group=bot /app/config');
+    expect(botDockerfile).toContain('node:26.13.1-alpine3.24@sha256:');
+    expect(botDockerfile).toContain('cgr.dev/chainguard/node@sha256:7433beeb774f19e8b435f7028d2ceac9866b66b1b19ca90c433f39c44a7f531f');
+    expect(botDockerfile).toContain('COPY --from=production-dependencies --chown=10001:10001 /app/node_modules ./node_modules');
+    expect(botDockerfile).toContain('USER 10001');
+    expect(botDockerfile).toContain('COPY --from=build --chown=10001:10001 --chmod=0755 /app/config/ ./config/');
     expect(botDockerfile).toContain(
       'COPY --from=build --chown=10001:10001 --chmod=0444 /app/config/message_config.json ./config/message_config.json'
     );
+
+    const runtimeSection = botDockerfile.split('AS runtime')[1];
+    expect(runtimeSection).toBeDefined();
+    expect(runtimeSection).not.toMatch(/^RUN\s/m);
+    expect(runtimeSection).not.toMatch(/\bnpm\b/);
   });
 
   it('runs the portal test suite and both production-image builds in CI', () => {
