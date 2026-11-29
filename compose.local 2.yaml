@@ -11,3 +11,9 @@ services:
     environment:
       NODE_ENV: development
       PORTAL_COOKIE_SECURE: "false"
+      PORTAL_TRUST_PROXY: "false"
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  caddy:
+    profiles: ["production"]

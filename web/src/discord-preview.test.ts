@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { defaultDiscordEmbedColor, discordBot, discordEmbedColors } from './discord-preview';
 
 describe('Discord-Vorschau', () => {
-  it('zeigt den Bot in jeder Vorschau als Märchen an', () => {
-    expect(discordBot.name).toBe('Märchen');
+  it('zeigt den Bot in jeder Vorschau als AdventsMärchenland an', () => {
+    expect(discordBot.name).toBe('AdventsMärchenland');
   });
 
   it('offers the Christmas palette with Marmeladenrot as the default', () => {

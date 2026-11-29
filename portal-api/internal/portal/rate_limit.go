@@ -15,6 +15,10 @@ type rateLimitEntry struct {
 	ResetTime time.Time
 }
 
+// maxRateLimitEntries bounds memory used for keys derived from untrusted
+// client addresses during sustained traffic or an attempted key-space flood.
+const maxRateLimitEntries = 10_000
+
 // rateLimiter is process-local by design: Compose runs a single portal API replica.
 // Authenticated limits use the stable Discord user ID; login limits use the client IP.
 type rateLimiter struct {
@@ -34,8 +38,16 @@ func (limiter *rateLimiter) Allow(key string, rule rateLimitRule) (bool, time.Du
 	limiter.mu.Lock()
 	defer limiter.mu.Unlock()
 	now := limiter.now()
+	for candidate, stale := range limiter.entries {
+		if !stale.ResetTime.After(now) {
+			delete(limiter.entries, candidate)
+		}
+	}
 	entry, exists := limiter.entries[key]
 	if !exists || !entry.ResetTime.After(now) {
+		if !exists && len(limiter.entries) >= maxRateLimitEntries {
+			return false, rule.Window
+		}
 		entry = rateLimitEntry{ResetTime: now.Add(rule.Window)}
 	}
 	if entry.Count >= rule.Limit {
@@ -43,10 +55,5 @@ func (limiter *rateLimiter) Allow(key string, rule rateLimitRule) (bool, time.Du
 	}
 	entry.Count++
 	limiter.entries[key] = entry
-	for candidate, stale := range limiter.entries {
-		if !stale.ResetTime.After(now) {
-			delete(limiter.entries, candidate)
-		}
-	}
 	return true, 0
 }

@@ -6,10 +6,15 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"image"
 	"io"
 	"path"
 	"regexp"
 	"strings"
+
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -87,6 +92,12 @@ var allowedImageMimeTypes = map[string]struct{}{
 	"image/avif": {},
 }
 
+const (
+	maxImageWidth  = 8192
+	maxImageHeight = 8192
+	maxImagePixels = 25_000_000
+)
+
 func IsAllowedImageMime(value string) bool {
 	_, allowed := allowedImageMimeTypes[value]
 	return allowed
@@ -107,6 +118,154 @@ func DetectMime(body []byte) (string, error) {
 	default:
 		return "", fmt.Errorf("file format is not allowed")
 	}
+}
+
+// ValidateImage verifies the file signature and the image container's declared
+// dimensions before the image reaches the virus scanner or object storage. A
+// signature alone is not enough: malformed inputs and decompression bombs can
+// otherwise claim impractically large dimensions while staying small on disk.
+// Only bounded header bytes are required, so upload memory remains capped.
+func ValidateImage(body []byte) (string, error) {
+	mime, err := DetectMime(body)
+	if err != nil {
+		return "", err
+	}
+	width, height, err := imageDimensions(mime, body)
+	if err != nil {
+		return "", fmt.Errorf("invalid %s image: %w", mime, err)
+	}
+	if width <= 0 || height <= 0 || width > maxImageWidth || height > maxImageHeight || int64(width)*int64(height) > maxImagePixels {
+		return "", fmt.Errorf("image dimensions %dx%d exceed the allowed limit", width, height)
+	}
+	return mime, nil
+}
+
+func imageDimensions(mime string, body []byte) (int, int, error) {
+	switch mime {
+	case "image/png", "image/gif", "image/jpeg":
+		return standardImageDimensions(body)
+	case "image/webp":
+		return webpDimensions(body)
+	case "image/avif":
+		return avifDimensions(body)
+	default:
+		return 0, 0, fmt.Errorf("unsupported image type")
+	}
+}
+
+func standardImageDimensions(body []byte) (int, int, error) {
+	config, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil {
+		return 0, 0, fmt.Errorf("cannot decode image header: %w", err)
+	}
+	return config.Width, config.Height, nil
+}
+
+func webpDimensions(body []byte) (int, int, error) {
+	for offset := 12; offset+8 <= len(body); {
+		chunkType := string(body[offset : offset+4])
+		chunkLength := int(binary.LittleEndian.Uint32(body[offset+4 : offset+8]))
+		payload := offset + 8
+		if chunkLength < 0 || payload+chunkLength > len(body) {
+			return 0, 0, fmt.Errorf("invalid WebP chunk")
+		}
+		chunk := body[payload : payload+chunkLength]
+		switch chunkType {
+		case "VP8X":
+			if len(chunk) < 10 {
+				return 0, 0, fmt.Errorf("invalid WebP VP8X chunk")
+			}
+			return onePlus24(chunk[4:7]), onePlus24(chunk[7:10]), nil
+		case "VP8 ":
+			if len(chunk) < 10 || !bytes.Equal(chunk[3:6], []byte{0x9d, 0x01, 0x2a}) {
+				return 0, 0, fmt.Errorf("invalid WebP VP8 chunk")
+			}
+			return int(binary.LittleEndian.Uint16(chunk[6:8]) & 0x3fff), int(binary.LittleEndian.Uint16(chunk[8:10]) & 0x3fff), nil
+		case "VP8L":
+			if len(chunk) < 5 || chunk[0] != 0x2f {
+				return 0, 0, fmt.Errorf("invalid WebP VP8L chunk")
+			}
+			width := 1 + int(chunk[1]) + ((int(chunk[2]) & 0x3f) << 8)
+			height := 1 + (int(chunk[2]) >> 6) + (int(chunk[3]) << 2) + ((int(chunk[4]) & 0x0f) << 10)
+			return width, height, nil
+		}
+		offset = payload + chunkLength
+		if chunkLength%2 != 0 {
+			offset++
+		}
+	}
+	return 0, 0, fmt.Errorf("missing WebP image chunk")
+}
+
+func onePlus24(value []byte) int {
+	return 1 + int(value[0]) + int(value[1])<<8 + int(value[2])<<16
+}
+
+func avifDimensions(body []byte) (int, int, error) {
+	// ispe is the ISO-BMFF Image Spatial Extents box. Walk box boundaries
+	// instead of merely searching for its byte sequence, so arbitrary data in a
+	// nominal AVIF container cannot masquerade as an image declaration.
+	var width, height int
+	var walk func(int, int, bool) error
+	walk = func(start, end int, metaChildren bool) error {
+		if metaChildren {
+			if start+4 > end {
+				return fmt.Errorf("invalid AVIF meta box")
+			}
+			start += 4 // meta is a FullBox; skip version and flags.
+		}
+		for offset := start; offset+8 <= end; {
+			boxSize := uint64(binary.BigEndian.Uint32(body[offset : offset+4]))
+			headerSize := 8
+			if boxSize == 1 {
+				if offset+16 > end {
+					return fmt.Errorf("invalid extended AVIF box")
+				}
+				boxSize = binary.BigEndian.Uint64(body[offset+8 : offset+16])
+				headerSize = 16
+			} else if boxSize == 0 {
+				boxSize = uint64(end - offset)
+			}
+			if boxSize < uint64(headerSize) || boxSize > uint64(end-offset) {
+				return fmt.Errorf("invalid AVIF box size")
+			}
+			boxEnd := offset + int(boxSize)
+			boxType := string(body[offset+4 : offset+8])
+			payloadStart := offset + headerSize
+			switch boxType {
+			case "ispe":
+				if payloadStart+12 > boxEnd {
+					return fmt.Errorf("invalid AVIF spatial extents")
+				}
+				width = int(binary.BigEndian.Uint32(body[payloadStart+4 : payloadStart+8]))
+				height = int(binary.BigEndian.Uint32(body[payloadStart+8 : payloadStart+12]))
+				return nil
+			case "meta":
+				if err := walk(payloadStart, boxEnd, true); err != nil {
+					return err
+				}
+			case "iprp", "ipco", "moov", "trak", "mdia", "minf", "stbl":
+				if err := walk(payloadStart, boxEnd, false); err != nil {
+					return err
+				}
+			}
+			if width > 0 && height > 0 {
+				return nil
+			}
+			offset = boxEnd
+		}
+		if start != end && start+8 > end {
+			return fmt.Errorf("truncated AVIF box")
+		}
+		return nil
+	}
+	if err := walk(0, len(body), false); err != nil {
+		return 0, 0, err
+	}
+	if width <= 0 || height <= 0 {
+		return 0, 0, fmt.Errorf("missing AVIF spatial extents")
+	}
+	return width, height, nil
 }
 
 // AVIF uses the ISO base media file format. Its mandatory ftyp box identifies

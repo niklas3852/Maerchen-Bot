@@ -25,7 +25,7 @@ function discordEmbedStyle(color: string): Record<string, string> {
 <template>
   <div class="discord-preview" aria-label="Discord-Vorschau">
     <img v-if="hasAvatar" class="discord-preview__avatar" :src="avatarUrl" alt="" @error="avatarLoadFailed = true" />
-    <span v-else class="discord-preview__avatar discord-preview__avatar--fallback" aria-hidden="true">M</span>
+    <span v-else class="discord-preview__avatar discord-preview__avatar--fallback" aria-hidden="true">A</span>
     <div class="discord-preview__body">
       <div class="discord-preview__identity"><strong>{{ discordBot.name }}</strong><span class="bot-label">APP</span><time :datetime="preview.createdAt">{{ discordTimestamp(preview.createdAt) }}</time></div>
       <div v-if="previewImages.length || previewFiles.length" class="discord-preview__attachments">

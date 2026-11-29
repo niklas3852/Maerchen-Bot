@@ -53,9 +53,32 @@ func TestLoadConfigRequiresSeparateSessionSigningSecret(t *testing.T) {
 }
 
 func TestLoadConfigRejectsInvalidPortalRateLimits(t *testing.T) {
-	_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_UPLOADS_PER_MINUTE": "0"}))
-	if err == nil {
-		t.Fatal("expected invalid portal rate limit to be rejected")
+	for _, name := range []string{
+		"PORTAL_UPLOADS_PER_MINUTE",
+		"PORTAL_DRAFT_UPDATES_PER_MINUTE",
+		"PORTAL_ATTACHMENT_CHANGES_PER_MINUTE",
+		"MAX_TEXT_PARTS",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadConfig(testEnvironment(map[string]string{name: "0"}))
+			if err == nil {
+				t.Fatalf("expected invalid %s to be rejected", name)
+			}
+		})
+	}
+}
+
+func TestLoadConfigAppliesDraftAndAttachmentSafetyLimits(t *testing.T) {
+	config, err := LoadConfig(testEnvironment(map[string]string{
+		"PORTAL_DRAFT_UPDATES_PER_MINUTE":      "23",
+		"PORTAL_ATTACHMENT_CHANGES_PER_MINUTE": "17",
+		"MAX_TEXT_PARTS":                       "9",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.DraftUpdatesPerMinute != 23 || config.AttachmentChangesPerMinute != 17 || config.MaxTextParts != 9 {
+		t.Fatalf("draft safety configuration was not applied: %#v", config)
 	}
 }
 

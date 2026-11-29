@@ -21,7 +21,10 @@ import (
 	"time"
 )
 
-const sessionCookieName = "maerchen_portal_session"
+const (
+	sessionCookieName    = "maerchen_portal_session"
+	oauthStateCookieName = "maerchen_portal_oauth_state"
+)
 
 type Server struct {
 	config  Config
@@ -130,10 +133,12 @@ func (server *Server) startDiscordLogin(writer http.ResponseWriter, request *htt
 		return
 	}
 	returnPath := ValidReturnPath(request.URL.Query().Get("returnTo"))
-	if err := server.store.CreateOAuthAttempt(request.Context(), HashToken(state), verifier, returnPath, server.now().Add(server.config.LoginTTL)); err != nil {
+	expiresAt := server.now().Add(server.config.LoginTTL)
+	if err := server.store.CreateOAuthAttempt(request.Context(), HashToken(state), verifier, returnPath, expiresAt); err != nil {
 		internalError(writer, err)
 		return
 	}
+	http.SetCookie(writer, server.oauthStateCookie(state, expiresAt))
 	http.Redirect(writer, request, server.oauth.AuthorizationURL(state, verifier), http.StatusFound)
 }
 
@@ -153,6 +158,16 @@ func (server *Server) finishDiscordLogin(writer http.ResponseWriter, request *ht
 	state, code := request.URL.Query().Get("state"), request.URL.Query().Get("code")
 	if state == "" || code == "" {
 		writeError(writer, http.StatusBadRequest, "Die Anmeldung ist unvollständig.")
+		return
+	}
+	cookie, cookieErr := request.Cookie(oauthStateCookieName)
+	browserState, validCookie := "", false
+	if cookieErr == nil {
+		browserState, validCookie = VerifySignedSessionValue(cookie.Value, server.config.SessionSigningSecret)
+	}
+	http.SetCookie(writer, server.clearOAuthStateCookie())
+	if !validCookie || len(browserState) != len(state) || subtle.ConstantTimeCompare([]byte(browserState), []byte(state)) != 1 {
+		writeError(writer, http.StatusBadRequest, "Die Anmeldung konnte nicht sicher bestätigt werden. Bitte starte sie erneut.")
 		return
 	}
 	attempt, err := server.store.ConsumeOAuthAttempt(request.Context(), HashToken(state))
@@ -314,6 +329,9 @@ func (server *Server) getDetail(writer http.ResponseWriter, request *http.Reques
 }
 
 func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	if !server.allowRequest(writer, request, "draft-update:"+session.User.ID, rateLimitRule{Limit: server.config.DraftUpdatesPerMinute, Window: time.Minute}) {
+		return
+	}
 	var input UpdateDraftInput
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(writer, http.StatusBadRequest, "Der Entwurf konnte nicht gelesen werden.")
@@ -321,6 +339,10 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 	}
 	if utf16Length(strings.TrimSpace(input.Title)) > PortalMaxTitleUTF16 {
 		writeError(writer, http.StatusBadRequest, "Der Titel darf höchstens 180 Zeichen haben.")
+		return
+	}
+	if len(input.Parts) > server.config.MaxTextParts {
+		writeError(writer, http.StatusBadRequest, fmt.Sprintf("Ein Beitrag darf höchstens %d Textteile enthalten.", server.config.MaxTextParts))
 		return
 	}
 	if utf16Length(combinedDraftText(input.Parts)) > server.config.MaxSubmissionCharacters {
@@ -344,6 +366,9 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 }
 
 func (server *Server) cancelDraft(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	if !server.allowRequest(writer, request, "draft-update:"+session.User.ID, rateLimitRule{Limit: server.config.DraftUpdatesPerMinute, Window: time.Minute}) {
+		return
+	}
 	if err := server.store.CancelDraft(request.Context(), submissionID, session.User.ID); err != nil {
 		storeError(writer, err)
 		return
@@ -448,7 +473,7 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 		internalError(writer, headerErr)
 		return
 	}
-	mime, err := DetectMime(header[:count])
+	mime, err := ValidateImage(header[:count])
 	if err != nil {
 		writeError(writer, http.StatusUnsupportedMediaType, "Erlaubt sind ausschließlich Bilder im Format JPEG, PNG, WebP, GIF oder AVIF.")
 		return
@@ -492,6 +517,9 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 }
 
 func (server *Server) reorderAttachments(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	if !server.allowRequest(writer, request, "attachment-change:"+session.User.ID, rateLimitRule{Limit: server.config.AttachmentChangesPerMinute, Window: time.Minute}) {
+		return
+	}
 	var input ReorderAttachmentsInput
 	if err := decodeJSON(request, &input); err != nil {
 		writeError(writer, http.StatusBadRequest, "Die Bildreihenfolge konnte nicht gelesen werden.")
@@ -537,6 +565,9 @@ func nextFilePart(reader *multipart.Reader) (*multipart.Part, error) {
 }
 
 func (server *Server) deleteUpload(writer http.ResponseWriter, request *http.Request, session Session, submissionID, attachmentID string) {
+	if !server.allowRequest(writer, request, "attachment-change:"+session.User.ID, rateLimitRule{Limit: server.config.AttachmentChangesPerMinute, Window: time.Minute}) {
+		return
+	}
 	storageKey, err := server.store.RemoveAttachment(request.Context(), submissionID, session.User.ID, attachmentID)
 	if err != nil {
 		storeError(writer, err)

@@ -32,6 +32,7 @@ type fakeStore struct {
 	submitErr           error
 	consumeErr          error
 	oauthAttempt        OAuthAttempt
+	consumeCalls        int
 	sessionCreates      int
 }
 
@@ -41,10 +42,29 @@ func (store *fakeStore) CreateOAuthAttempt(_ context.Context, stateHash, verifie
 	return nil
 }
 func (store *fakeStore) ConsumeOAuthAttempt(context.Context, string) (OAuthAttempt, error) {
+	store.consumeCalls++
 	if store.consumeErr != nil {
 		return OAuthAttempt{}, store.consumeErr
 	}
 	return store.oauthAttempt, nil
+}
+
+func validPNG() []byte {
+	return []byte{
+		0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
+		0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+		0, 0, 0, 13, 'I', 'D', 'A', 'T', 8, 215, 99, 248, 207, 192, 240, 31, 0, 5, 128, 2, 63, 73, 194, 247, 196,
+		0, 0, 0, 0, 'I', 'E', 'N', 'D', 174, 66, 96, 130,
+	}
+}
+
+func validAVIF() []byte {
+	return []byte{
+		0, 0, 0, 20, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0, 0, 0, 0, 'm', 'i', 'f', '1',
+		0, 0, 0, 48, 'm', 'e', 't', 'a', 0, 0, 0, 0,
+		0, 0, 0, 36, 'i', 'p', 'r', 'p', 0, 0, 0, 28, 'i', 'p', 'c', 'o',
+		0, 0, 0, 20, 'i', 's', 'p', 'e', 0, 0, 0, 0, 0, 0, 3, 32, 0, 0, 2, 88,
+	}
 }
 func (store *fakeStore) CreateSession(context.Context, string, User, string, time.Time) error {
 	store.sessionCreates++
@@ -142,7 +162,7 @@ func testServer(store Store, blobs *fakeBlobStore, scanner *fakeScanner) *Server
 	return NewServer(Config{
 		DiscordClientID: "123456789", DiscordClientSecret: "oauth-secret", DiscordRedirectURI: "http://127.0.0.1:8080/auth/discord/callback",
 		SessionSigningSecret: "session-signing-secret", DiscordGuildID: "guild", PublicChannelID: "public", SessionTTL: time.Hour, LoginTTL: 10 * time.Minute,
-		MaxFileBytes: 1024 * 1024, MaxFilesPerSubmission: 10, MaxTotalAttachmentBytes: 1024 * 1024, MaxSubmissionCharacters: 4_096,
+		MaxFileBytes: 1024 * 1024, MaxFilesPerSubmission: 10, MaxTotalAttachmentBytes: 1024 * 1024, MaxSubmissionCharacters: 4_096, MaxTextParts: 20,
 	}, store, blobs, scanner, nil, nil)
 }
 
@@ -178,6 +198,13 @@ func TestLoginStartStoresStateAndRedirectsToDiscord(t *testing.T) {
 	}
 	if HashToken(location.Query().Get("state")) != store.attemptStateHash {
 		t.Fatal("stored state is not the hash of the browser state")
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != oauthStateCookieName || cookies[0].Path != "/auth/discord/callback" || !cookies[0].HttpOnly {
+		t.Fatalf("OAuth state was not bound to a secure callback cookie: %#v", cookies)
+	}
+	if state, valid := VerifySignedSessionValue(cookies[0].Value, server.config.SessionSigningSecret); !valid || state != location.Query().Get("state") {
+		t.Fatalf("OAuth cookie did not bind the browser to the stored state: state=%q valid=%t", state, valid)
 	}
 }
 
@@ -234,7 +261,7 @@ func TestUploadRequiresSessionCSRFAndScansBeforePersisting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = file.Write([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3})
+	_, _ = file.Write(validPNG())
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +293,7 @@ func TestUploadAcceptsAVIFAndPersistsItsDetectedMimeType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = file.Write([]byte{0, 0, 0, 20, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0, 0, 0, 0, 'm', 'i', 'f', '1'})
+	_, _ = file.Write(validAVIF())
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +323,7 @@ func TestUploadRejectsLockedDraftBeforeScanning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = file.Write([]byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3})
+	_, _ = file.Write(validPNG())
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -380,6 +407,13 @@ func TestProductionSessionCookieIsHttpOnlySecureAndSigned(t *testing.T) {
 	}
 	if token, valid := VerifySignedSessionValue(cookie.Value, server.config.SessionSigningSecret); !valid || token != "opaque-session" {
 		t.Fatalf("cookie does not contain a valid signed session: token=%q valid=%t", token, valid)
+	}
+	oauthCookie := server.oauthStateCookie("oauth-state", time.Now().Add(time.Minute))
+	if oauthCookie.Path != "/auth/discord/callback" || !oauthCookie.HttpOnly || !oauthCookie.Secure || oauthCookie.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("unexpected OAuth state cookie flags: %#v", oauthCookie)
+	}
+	if state, valid := VerifySignedSessionValue(oauthCookie.Value, server.config.SessionSigningSecret); !valid || state != "oauth-state" {
+		t.Fatalf("OAuth cookie does not contain a signed state: state=%q valid=%t", state, valid)
 	}
 }
 
@@ -489,6 +523,22 @@ func TestUpdateDraftRejectsACombinedTextThatWouldOverflowDiscord(t *testing.T) {
 
 	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "4.096") {
 		t.Fatalf("combined Discord text overflow = %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestUpdateDraftRejectsTooManyTextParts(t *testing.T) {
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	server.config.MaxTextParts = 1
+	request := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1")
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.Header.Set("Content-Type", "application/json")
+	request.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","embedColor":"#B52F52","parts":[{"content":"eins"},{"content":"zwei"}]}`))
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "höchstens 1 Textteile") {
+		t.Fatalf("text-part cap response = %d %s", response.Code, response.Body.String())
 	}
 }
 
@@ -642,13 +692,54 @@ func TestLoginAndAuthenticatedMutationsAreRateLimited(t *testing.T) {
 	}
 }
 
+func TestDraftAndAttachmentChangesAreRateLimited(t *testing.T) {
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		limit  func(*Config)
+	}{
+		{name: "update", method: http.MethodPut, path: "/api/submissions/submission-1", body: `{"title":"Winterpost","embedColor":"#B52F52","parts":[]}`, limit: func(config *Config) { config.DraftUpdatesPerMinute = 1 }},
+		{name: "cancel", method: http.MethodDelete, path: "/api/submissions/submission-1", limit: func(config *Config) { config.DraftUpdatesPerMinute = 1 }},
+		{name: "reorder", method: http.MethodPut, path: "/api/submissions/submission-1/uploads/order", body: `{"attachmentIds":["attachment-1"]}`, limit: func(config *Config) { config.AttachmentChangesPerMinute = 1 }},
+		{name: "delete", method: http.MethodDelete, path: "/api/submissions/submission-1/uploads/attachment-1", limit: func(config *Config) { config.AttachmentChangesPerMinute = 1 }},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			store := seededStore()
+			store.detail.Attachments = []Attachment{{ID: "attachment-1", Mime: "image/png"}}
+			server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+			test.limit(&server.config)
+			for attempt := 0; attempt < 2; attempt++ {
+				request := authenticatedRequest(server, test.method, test.path)
+				request.Header.Set("X-CSRF-Token", "csrf-value")
+				if test.body != "" {
+					request.Header.Set("Content-Type", "application/json")
+					request.Body = io.NopCloser(strings.NewReader(test.body))
+				}
+				response := httptest.NewRecorder()
+				server.ServeHTTP(response, request)
+				if attempt == 0 && response.Code == http.StatusTooManyRequests {
+					t.Fatalf("first %s request was rate-limited", test.name)
+				}
+				if attempt == 1 && response.Code != http.StatusTooManyRequests {
+					t.Fatalf("second %s response = %d, want 429", test.name, response.Code)
+				}
+			}
+		})
+	}
+}
+
 func TestOAuthCancellationExpiredAndRepeatedCallbacksAreRejected(t *testing.T) {
 	for _, consumeErr := range []error{ErrExpired, ErrNotFound} {
 		store := seededStore()
 		store.consumeErr = consumeErr
 		server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 		response := httptest.NewRecorder()
-		server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil))
+		request := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil)
+		request.AddCookie(server.oauthStateCookie("state", time.Now().Add(time.Minute)))
+		server.ServeHTTP(response, request)
 		if response.Code != http.StatusBadRequest {
 			t.Fatalf("callback with %v = %d, want 400", consumeErr, response.Code)
 		}
@@ -659,6 +750,26 @@ func TestOAuthCancellationExpiredAndRepeatedCallbacksAreRejected(t *testing.T) {
 	if cancelled.Code != http.StatusBadRequest {
 		t.Fatalf("cancelled callback = %d, want 400", cancelled.Code)
 	}
+}
+
+func TestOAuthCallbackRequiresTheBrowserBoundState(t *testing.T) {
+	store := seededStore()
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	request := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=expected&code=code", nil)
+	request.AddCookie(server.oauthStateCookie("different", time.Now().Add(time.Minute)))
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest || store.consumeCalls != 0 || store.sessionCreates != 0 {
+		t.Fatalf("unbound OAuth callback = status %d, consumes %d, sessions %d", response.Code, store.consumeCalls, store.sessionCreates)
+	}
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == oauthStateCookieName && cookie.MaxAge == -1 {
+			return
+		}
+	}
+	t.Fatal("rejected OAuth callback did not clear its state cookie")
 }
 
 func TestOAuthCallbackRejectsNonMembersWithoutCreatingASession(t *testing.T) {
@@ -681,7 +792,9 @@ func TestOAuthCallbackRejectsNonMembersWithoutCreatingASession(t *testing.T) {
 	})}
 	response := httptest.NewRecorder()
 
-	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil))
+	request := httptest.NewRequest(http.MethodGet, "/auth/discord/callback?state=state&code=code", nil)
+	request.AddCookie(server.oauthStateCookie("state", time.Now().Add(time.Minute)))
+	server.ServeHTTP(response, request)
 
 	if response.Code != http.StatusForbidden || store.sessionCreates != 0 {
 		t.Fatalf("non-member callback = status %d, sessions %d; want 403 and no session", response.Code, store.sessionCreates)
@@ -708,7 +821,7 @@ func TestUploadRejectsFalseExtensionsOversizedFilesAndScannerRejections(t *testi
 		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: SignedSessionValue("valid-session", server.config.SessionSigningSecret)})
 		return request
 	}
-	validPNG := []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4}
+	validPNG := validPNG()
 
 	t.Run("false extension", func(t *testing.T) {
 		blobs, scanner := &fakeBlobStore{}, &fakeScanner{}

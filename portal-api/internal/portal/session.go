@@ -48,3 +48,11 @@ func (server *Server) sessionCookie(token string, expiresAt time.Time) *http.Coo
 		SameSite: http.SameSiteLaxMode,
 	}
 }
+
+func (server *Server) oauthStateCookie(state string, expiresAt time.Time) *http.Cookie {
+	return &http.Cookie{Name: oauthStateCookieName, Value: SignedSessionValue(state, server.config.SessionSigningSecret), Path: "/auth/discord/callback", Expires: expiresAt, MaxAge: int(time.Until(expiresAt).Seconds()), HttpOnly: true, Secure: server.config.CookieSecure, SameSite: http.SameSiteLaxMode}
+}
+
+func (server *Server) clearOAuthStateCookie() *http.Cookie {
+	return &http.Cookie{Name: oauthStateCookieName, Value: "", Path: "/auth/discord/callback", MaxAge: -1, HttpOnly: true, Secure: server.config.CookieSecure, SameSite: http.SameSiteLaxMode}
+}

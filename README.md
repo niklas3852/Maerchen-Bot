@@ -29,12 +29,21 @@ Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationska
 1. `config/.env.example` nach `config/.env` kopieren und die Werte ausfüllen.
 2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen.
 3. Im Discord Developer Portal den OAuth2-Login für das Portal konfigurieren. **Direktnachrichten** und **Message Content** müssen für den Bot nicht aktiviert werden.
-4. Migration, Portal, Gateway-Bot und Worker starten:
+4. Für den öffentlichen Betrieb `CADDY_DOMAIN` und `PORTAL_DISCORD_REDIRECT_URI` auf exakt dieselbe HTTPS-Domain setzen, DNS auf den Server zeigen lassen und in Discord genau diese Callback-URL hinterlegen. Caddy übernimmt Zertifikat, TLS und die Weiterleitung an die nur intern erreichbare Portal-API.
+5. Migration, Portal, Gateway-Bot, Worker und den HTTPS-Proxy starten:
 
 ~~~bash
 docker compose --env-file config/.env run --rm migrate
-docker compose --env-file config/.env up -d --build bot worker portal
+docker compose --env-file config/.env up -d --build
 ~~~
+
+Für lokale Entwicklung wird der Portal-Port bewusst nur über das lokale Compose-Override veröffentlicht:
+
+~~~bash
+docker compose --env-file config/.env -f compose.yaml -f compose.local.yaml up --build
+~~~
+
+Der Proxy ist kein allgemeiner Forwarded-Header-Dienst: Die Portal-API vertraut `X-Forwarded-For` nur in der Produktions-Compose-Konfiguration, in der ausschließlich Caddy sie erreichen kann. Den Portal-Port niemals zusätzlich öffentlich veröffentlichen.
 
 Beim Wechsel von einer älteren Version müssen die bestehenden globalen Slash-Commands einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
 
@@ -61,5 +70,7 @@ Die Grenzwerte wurden anhand der offiziellen [Discord Message Resource](https://
 ## Vor dem Livegang
 
 Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Portal-Einsendung absenden, Empfangs-DM prüfen, Bot und Worker neu starten, anschließend annehmen und ablehnen.
+
+Beim Start des Bot- und Worker-Prozesses wird der Discord-Account automatisiert auf **AdventsMärchenland** synchronisiert. Die Portal-Vorschauen verwenden denselben Namen.
 
 Viel Freude mit dem AdventsMärchenland. 🎄

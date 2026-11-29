@@ -12,38 +12,41 @@ import (
 )
 
 type Config struct {
-	Address                 string
-	DatabaseURL             string
-	DiscordClientID         string
-	DiscordClientSecret     string
-	DiscordRedirectURI      string
-	SessionSigningSecret    string
-	DiscordGuildID          string
-	PublicChannelID         string
-	CookieSecure            bool
-	TrustProxy              bool
-	SessionTTL              time.Duration
-	LoginTTL                time.Duration
-	LoginAttemptsPerMinute  int
-	DraftsPerMinute         int
-	UploadsPerMinute        int
-	SubmitsPerMinute        int
-	MaxFileBytes            int64
-	MaxFilesPerSubmission   int
-	MaxTotalAttachmentBytes int64
-	MaxSubmissionCharacters int
-	S3Region                string
-	S3Bucket                string
-	S3Endpoint              string
-	S3ForcePathStyle        bool
-	S3ServerSideEncryption  string
-	S3AccessKeyID           string
-	S3SecretAccessKey       string
-	ClamAVAddress           string
-	ClamAVRequired          bool
-	StaticDir               string
-	FaviconPath             string
-	DiscordBotAvatarPath    string
+	Address                    string
+	DatabaseURL                string
+	DiscordClientID            string
+	DiscordClientSecret        string
+	DiscordRedirectURI         string
+	SessionSigningSecret       string
+	DiscordGuildID             string
+	PublicChannelID            string
+	CookieSecure               bool
+	TrustProxy                 bool
+	SessionTTL                 time.Duration
+	LoginTTL                   time.Duration
+	LoginAttemptsPerMinute     int
+	DraftsPerMinute            int
+	DraftUpdatesPerMinute      int
+	AttachmentChangesPerMinute int
+	UploadsPerMinute           int
+	SubmitsPerMinute           int
+	MaxTextParts               int
+	MaxFileBytes               int64
+	MaxFilesPerSubmission      int
+	MaxTotalAttachmentBytes    int64
+	MaxSubmissionCharacters    int
+	S3Region                   string
+	S3Bucket                   string
+	S3Endpoint                 string
+	S3ForcePathStyle           bool
+	S3ServerSideEncryption     string
+	S3AccessKeyID              string
+	S3SecretAccessKey          string
+	ClamAVAddress              string
+	ClamAVRequired             bool
+	StaticDir                  string
+	FaviconPath                string
+	DiscordBotAvatarPath       string
 }
 
 func LoadConfig(source map[string]string) (Config, error) {
@@ -129,11 +132,23 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	draftUpdatesPerMinute, err := positiveInt(get("PORTAL_DRAFT_UPDATES_PER_MINUTE"), 30, "PORTAL_DRAFT_UPDATES_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	attachmentChangesPerMinute, err := positiveInt(get("PORTAL_ATTACHMENT_CHANGES_PER_MINUTE"), 30, "PORTAL_ATTACHMENT_CHANGES_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
 	uploadsPerMinute, err := positiveInt(get("PORTAL_UPLOADS_PER_MINUTE"), 12, "PORTAL_UPLOADS_PER_MINUTE")
 	if err != nil {
 		return Config{}, err
 	}
 	submitsPerMinute, err := positiveInt(get("PORTAL_SUBMITS_PER_MINUTE"), 8, "PORTAL_SUBMITS_PER_MINUTE")
+	if err != nil {
+		return Config{}, err
+	}
+	maxTextParts, err := positiveInt(get("MAX_TEXT_PARTS"), 20, "MAX_TEXT_PARTS")
 	if err != nil {
 		return Config{}, err
 	}
@@ -171,38 +186,41 @@ func LoadConfig(source map[string]string) (Config, error) {
 	}
 
 	return Config{
-		Address:                 fallback(get("PORTAL_ADDRESS"), ":8080"),
-		DatabaseURL:             databaseURL,
-		DiscordClientID:         clientID,
-		DiscordClientSecret:     clientSecret,
-		DiscordRedirectURI:      redirectURI,
-		SessionSigningSecret:    sessionSigningSecret,
-		DiscordGuildID:          guildID,
-		PublicChannelID:         publicChannelID,
-		CookieSecure:            cookieSecure,
-		TrustProxy:              trustProxy,
-		SessionTTL:              sessionTTL,
-		LoginTTL:                loginTTL,
-		LoginAttemptsPerMinute:  loginAttempts,
-		DraftsPerMinute:         draftsPerMinute,
-		UploadsPerMinute:        uploadsPerMinute,
-		SubmitsPerMinute:        submitsPerMinute,
-		MaxFileBytes:            maxFileBytes,
-		MaxFilesPerSubmission:   maxFiles,
-		MaxTotalAttachmentBytes: maxTotalAttachmentBytes,
-		MaxSubmissionCharacters: maxCharacters,
-		S3Region:                fallback(get("S3_REGION"), "eu-central-1"),
-		S3Bucket:                s3Bucket,
-		S3Endpoint:              get("S3_ENDPOINT"),
-		S3ForcePathStyle:        forcePath,
-		S3ServerSideEncryption:  fallback(get("S3_SERVER_SIDE_ENCRYPTION"), "AES256"),
-		S3AccessKeyID:           s3AccessKeyID,
-		S3SecretAccessKey:       s3SecretAccessKey,
-		ClamAVAddress:           fallback(get("CLAMAV_ADDRESS"), fallback(get("CLAMAV_HOST"), "clamav")+":"+fallback(get("CLAMAV_PORT"), "3310")),
-		ClamAVRequired:          clamRequired,
-		StaticDir:               get("PORTAL_STATIC_DIR"),
-		FaviconPath:             faviconPath,
-		DiscordBotAvatarPath:    discordBotAvatarPath,
+		Address:                    fallback(get("PORTAL_ADDRESS"), ":8080"),
+		DatabaseURL:                databaseURL,
+		DiscordClientID:            clientID,
+		DiscordClientSecret:        clientSecret,
+		DiscordRedirectURI:         redirectURI,
+		SessionSigningSecret:       sessionSigningSecret,
+		DiscordGuildID:             guildID,
+		PublicChannelID:            publicChannelID,
+		CookieSecure:               cookieSecure,
+		TrustProxy:                 trustProxy,
+		SessionTTL:                 sessionTTL,
+		LoginTTL:                   loginTTL,
+		LoginAttemptsPerMinute:     loginAttempts,
+		DraftsPerMinute:            draftsPerMinute,
+		DraftUpdatesPerMinute:      draftUpdatesPerMinute,
+		AttachmentChangesPerMinute: attachmentChangesPerMinute,
+		UploadsPerMinute:           uploadsPerMinute,
+		SubmitsPerMinute:           submitsPerMinute,
+		MaxTextParts:               maxTextParts,
+		MaxFileBytes:               maxFileBytes,
+		MaxFilesPerSubmission:      maxFiles,
+		MaxTotalAttachmentBytes:    maxTotalAttachmentBytes,
+		MaxSubmissionCharacters:    maxCharacters,
+		S3Region:                   fallback(get("S3_REGION"), "eu-central-1"),
+		S3Bucket:                   s3Bucket,
+		S3Endpoint:                 get("S3_ENDPOINT"),
+		S3ForcePathStyle:           forcePath,
+		S3ServerSideEncryption:     fallback(get("S3_SERVER_SIDE_ENCRYPTION"), "AES256"),
+		S3AccessKeyID:              s3AccessKeyID,
+		S3SecretAccessKey:          s3SecretAccessKey,
+		ClamAVAddress:              fallback(get("CLAMAV_ADDRESS"), fallback(get("CLAMAV_HOST"), "clamav")+":"+fallback(get("CLAMAV_PORT"), "3310")),
+		ClamAVRequired:             clamRequired,
+		StaticDir:                  get("PORTAL_STATIC_DIR"),
+		FaviconPath:                faviconPath,
+		DiscordBotAvatarPath:       discordBotAvatarPath,
 	}, nil
 }
 

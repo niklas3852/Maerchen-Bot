@@ -39,7 +39,7 @@ x-portal-environment: &portal-environment
   PORTAL_FAVICON_PATH: ${PORTAL_FAVICON_PATH:-/images/favicon.svg}
   PORTAL_DISCORD_BOT_AVATAR_PATH: ${PORTAL_DISCORD_BOT_AVATAR_PATH:-/images/discord-bot-avatar.jpg}
   PORTAL_COOKIE_SECURE: "true"
-  PORTAL_TRUST_PROXY: ${PORTAL_TRUST_PROXY:-false}
+  PORTAL_TRUST_PROXY: "true"
   DATABASE_URL_FILE: /run/secrets/database_url
   DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID}
   DISCORD_OAUTH_CLIENT_SECRET_FILE: /run/secrets/discord_oauth_client_secret
@@ -59,8 +59,11 @@ x-portal-environment: &portal-environment
   CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
   PORTAL_LOGIN_ATTEMPTS_PER_MINUTE: ${PORTAL_LOGIN_ATTEMPTS_PER_MINUTE:-10}
   PORTAL_DRAFTS_PER_MINUTE: ${PORTAL_DRAFTS_PER_MINUTE:-20}
+  PORTAL_DRAFT_UPDATES_PER_MINUTE: ${PORTAL_DRAFT_UPDATES_PER_MINUTE:-30}
+  PORTAL_ATTACHMENT_CHANGES_PER_MINUTE: ${PORTAL_ATTACHMENT_CHANGES_PER_MINUTE:-30}
   PORTAL_UPLOADS_PER_MINUTE: ${PORTAL_UPLOADS_PER_MINUTE:-12}
   PORTAL_SUBMITS_PER_MINUTE: ${PORTAL_SUBMITS_PER_MINUTE:-8}
+  MAX_TEXT_PARTS: ${MAX_TEXT_PARTS:-20}
 
 x-portal-secrets: &portal-secrets
   - database_url
@@ -169,8 +172,6 @@ services:
         condition: service_completed_successfully
       clamav:
         condition: service_started
-    ports:
-      - "127.0.0.1:${PORTAL_HOST_PORT:-8080}:8080"
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -181,6 +182,27 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.10.0-alpine@sha256:ae4458638da8e1a91aafffb231c5f8778e964bca650c8a8cb23a7e8ac557aa3c
+    environment:
+      CADDY_DOMAIN: ${CADDY_DOMAIN:?Set CADDY_DOMAIN to the public HTTPS hostname}
+    depends_on:
+      portal:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
     security_opt:
       - no-new-privileges:true
 
@@ -201,6 +223,8 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  caddy-data:
+  caddy-config:
 
 secrets:
   database_url:

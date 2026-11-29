@@ -1,5 +1,5 @@
 export const discordBotIdentity = {
-  name: 'Marmelade',
+  name: 'AdventsMärchenland',
   avatarUrl: 'https://i.pinimg.com/736x/88/bc/cf/88bccf0ca5acb36ff6894cf68dcc5c3e.jpg'
 } as const;
 
