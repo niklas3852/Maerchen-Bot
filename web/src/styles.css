@@ -9,6 +9,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .58; }
 button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--orange-500); outline-offset: 3px; }
+.app-icon { width: 1em; height: 1em; display: inline-block; flex: 0 0 auto; color: currentColor; }
 
 .loading-screen { min-height: 100vh; display: grid; place-content: center; gap: 16px; color: var(--berry-700); font-weight: 700; text-align: center; background: radial-gradient(circle at 50% 35%, var(--gold-100), transparent 22rem), var(--paper); }
 .loading-screen .logo-mark { width: 56px; margin: auto; }
@@ -215,3 +216,14 @@ button, .button { box-shadow: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto!important; animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; } }
 
 .upload-zone--disabled { cursor: wait; opacity: .68; }
+
+/* Die bereitgestellten Vektoren bleiben in jeder Größe scharf und folgen der jeweiligen Textfarbe. */
+.landing-submit-button .app-icon { width: 15px; height: 12px; margin-left: 8px; }
+.back-button .app-icon { width: 14px; height: 12px; }
+.button .app-icon { width: 13px; height: 11px; }
+.submission-row__arrow { width: 14px; height: 12px; color: var(--berry-700); }
+.status-badge__draft-icon { width: 14px; height: 13px; }
+.inline-action { display: inline-flex; align-items: center; gap: 5px; }
+.inline-action .app-icon { width: 11px; height: 11px; }
+.upload-zone__icon .app-icon { width: 18px; height: 25px; }
+.landing-faq__indicator { width: 18px; height: 18px; flex: 0 0 18px; font-size: inherit; }
