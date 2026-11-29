@@ -19,11 +19,17 @@ interface WorkerMessage {
   embeds: { footer?: { text?: string | null } | null }[];
 }
 
+interface WorkerMessagePage {
+  find(predicate: (message: WorkerMessage) => boolean): WorkerMessage | undefined;
+  last?: () => WorkerMessage | undefined;
+  size?: number;
+}
+
 interface WorkerTextChannel {
   type: ChannelType;
   isTextBased(): boolean;
   messages: {
-    fetch(input: { limit: number }): Promise<{ find(predicate: (message: WorkerMessage) => boolean): WorkerMessage | undefined }>;
+    fetch(input: { limit: number; before?: string }): Promise<WorkerMessagePage>;
   };
   send(options: MessageCreateOptions & { files: { attachment: Buffer; name: string }[] }): Promise<{ id: string }>;
 }
@@ -97,9 +103,9 @@ export class PublicationWorker {
       this.logger.warn({ err: error }, 'could not synchronize discord bot identity');
     }
     this.logger.info({ workerId: this.workerId }, 'publication worker connected');
-    const recoveredJobs = await this.repository.recoverDeadJobs();
+    const recoveredJobs = await this.repository.recoverAbandonedJobs();
     if (recoveredJobs > 0) {
-      this.logger.warn({ recoveredJobs }, 'recovered previously dead outbox jobs');
+      this.logger.warn({ recoveredJobs }, 'recovered abandoned outbox jobs');
     }
 
     while (!this.stopped) {
@@ -128,7 +134,10 @@ export class PublicationWorker {
             await this.repository.completeJob(job.id);
             continue;
           }
-          await this.repository.retryJob(job.id, job.attempts, message);
+          const status = await this.repository.failJob(job, message);
+          if (status === 'DEAD') {
+            this.logger.error({ jobId: job.id, type: job.type, submissionId: job.submissionId, attempts: job.attempts }, 'job reached its retry limit and requires operator action');
+          }
         }
       } catch (error) {
         this.logger.error({ err: error }, 'worker iteration failed');
@@ -160,16 +169,21 @@ export class PublicationWorker {
     });
     let purged = 0;
     for (const candidate of candidates) {
-      for (const storageKey of candidate.storageKeys) {
-        await this.storage.delete(storageKey);
-      }
       if (await this.repository.purgeSubmissionContent(candidate.submissionId)) {
         purged += 1;
       }
     }
+    const expiredUploads = await this.repository.listExpiredPortalUploads(25);
+    for (const upload of expiredUploads) {
+      // Delete the object first. A failed object deletion deliberately keeps
+      // its database record, so the next maintenance cycle can retry safely.
+      await this.storage.delete(upload.storageKey);
+      await this.repository.removeExpiredPortalUpload(upload.id);
+    }
+    const expiredAuth = await this.repository.purgeExpiredPortalAuth();
     this.lastMaintenanceAt = now;
-    if (expired > 0 || purged > 0) {
-      this.logger.info({ expired, purged }, 'retention maintenance completed');
+    if (expired > 0 || purged > 0 || expiredUploads.length > 0 || expiredAuth.sessions > 0 || expiredAuth.attempts > 0) {
+      this.logger.info({ expired, purged, expiredUploads: expiredUploads.length, expiredSessions: expiredAuth.sessions, expiredOAuthAttempts: expiredAuth.attempts }, 'retention maintenance completed');
     }
   }
 
@@ -190,7 +204,11 @@ export class PublicationWorker {
       await this.notifyRejected(job.submissionId);
       return;
     }
-    await this.purgeCancelledContent(job.submissionId);
+    if (job.type === 'PURGE_CANCELLED_CONTENT') {
+      await this.purgeCancelledContent(job.submissionId);
+      return;
+    }
+    await this.deleteStorageObjects(job.payload);
   }
 
   private async sendModerationCard(submissionId: string): Promise<void> {
@@ -279,10 +297,17 @@ export class PublicationWorker {
     if (!candidate) {
       return;
     }
-    for (const storageKey of candidate.storageKeys) {
+    await this.repository.purgeSubmissionContent(submissionId);
+  }
+
+  private async deleteStorageObjects(payload: Record<string, unknown>): Promise<void> {
+    const storageKeys = payload.storageKeys;
+    if (!Array.isArray(storageKeys) || storageKeys.some((key) => typeof key !== 'string' || key.length === 0)) {
+      throw new Error('storage deletion job has an invalid payload');
+    }
+    for (const storageKey of storageKeys) {
       await this.storage.delete(storageKey);
     }
-    await this.repository.purgeSubmissionContent(submissionId);
   }
 
   private async requiredDetail(submissionId: string): Promise<SubmissionDetail> {
@@ -327,13 +352,24 @@ export class PublicationWorker {
     );
   }
 
-  private async findExistingMessage(channel: WorkerTextChannel, marker: string) {
-    const messages = await channel.messages.fetch({ limit: 100 });
-    return messages.find(
-      (message) =>
-        message.author.id === this.client.user?.id &&
-        message.embeds.some((embed) => embed.footer?.text?.includes(marker))
-    );
+  private async findExistingMessage(channel: WorkerTextChannel, marker: string): Promise<WorkerMessage | undefined> {
+    let before: string | undefined;
+    for (;;) {
+      const messages = await channel.messages.fetch({ limit: 100, ...(before ? { before } : {}) });
+      const found = messages.find(
+        (message) =>
+          message.author.id === this.client.user?.id &&
+          message.embeds.some((embed) => embed.footer?.text?.includes(marker))
+      );
+      if (found) {
+        return found;
+      }
+      const oldest = messages.last?.();
+      if (!oldest || oldest.id === before || messages.size === 0) {
+        return undefined;
+      }
+      before = oldest.id;
+    }
   }
 }
 

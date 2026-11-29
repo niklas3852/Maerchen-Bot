@@ -33,9 +33,20 @@ func main() {
 		slog.Error("portal object storage is unavailable")
 		os.Exit(1)
 	}
+	startupCheck, cancelStartupCheck := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelStartupCheck()
+	if err := blobs.Health(startupCheck); err != nil {
+		slog.Error("portal object storage is not writable")
+		os.Exit(1)
+	}
+	scanner := portal.ClamAVScanner{Address: config.ClamAVAddress, Required: config.ClamAVRequired}
+	if err := scanner.Health(startupCheck); err != nil {
+		slog.Error("portal virus scanner is unavailable")
+		os.Exit(1)
+	}
 	server := &http.Server{
 		Addr:              config.Address,
-		Handler:           portal.NewServer(config, store, blobs, portal.ClamAVScanner{Address: config.ClamAVAddress, Required: config.ClamAVRequired}, nil, slog.Default()),
+		Handler:           portal.NewServer(config, store, blobs, scanner, nil, slog.Default()),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       45 * time.Second,
 		WriteTimeout:      45 * time.Second,

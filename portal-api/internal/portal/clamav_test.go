@@ -41,6 +41,42 @@ func TestClamAVScannerRejectsNULDelimitedVirusResponse(t *testing.T) {
 	}
 }
 
+func TestClamAVScannerHealthRequiresPONG(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	finished := make(chan error, 1)
+	go func() {
+		connection, err := listener.Accept()
+		if err != nil {
+			finished <- err
+			return
+		}
+		defer connection.Close()
+		command, err := bufio.NewReader(connection).ReadString('\x00')
+		if err != nil {
+			finished <- err
+			return
+		}
+		if command != "zPING\x00" {
+			finished <- fmt.Errorf("unexpected health command %q", command)
+			return
+		}
+		_, err = io.WriteString(connection, "PONG\x00")
+		finished <- err
+	}()
+	context, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := (ClamAVScanner{Address: listener.Addr().String(), Required: true}).Health(context); err != nil {
+		t.Fatalf("Health() = %v, want nil", err)
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
+}
+
 func clamAVTestServer(t *testing.T, response string) (string, <-chan error) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

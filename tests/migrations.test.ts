@@ -61,4 +61,10 @@ describe('database migrations', () => {
     expect(limits?.sql).toContain('attachment_count > 10 OR total_bytes > 20971520');
     expect(limits?.sql).toContain('total_characters > 4096');
   });
+
+  it('adds durable storage cleanup jobs', () => {
+    const resilience = migrations.find((candidate) => candidate.id === '012_functional_resilience');
+
+    expect(resilience?.sql).toContain("'DELETE_STORAGE_OBJECTS'");
+  });
 });

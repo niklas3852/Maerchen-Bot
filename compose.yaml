@@ -94,6 +94,12 @@ services:
 
   clamav:
     image: clamav/clamav:latest-debian
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -171,7 +177,7 @@ services:
       migrate:
         condition: service_completed_successfully
       clamav:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
     read_only: true
     tmpfs:

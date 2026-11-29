@@ -12,12 +12,38 @@ import (
 )
 
 type Scanner interface {
+	Health(ctx context.Context) error
 	Scan(ctx context.Context, body io.Reader) error
 }
 
 type ClamAVScanner struct {
 	Address  string
 	Required bool
+}
+
+func (scanner ClamAVScanner) Health(ctx context.Context) error {
+	connection, err := (&net.Dialer{}).DialContext(ctx, "tcp", scanner.Address)
+	if err != nil {
+		if scanner.Required {
+			return fmt.Errorf("connect virus scanner: %w", err)
+		}
+		return nil
+	}
+	defer connection.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = connection.SetDeadline(deadline)
+	}
+	if _, err := connection.Write([]byte("zPING\x00")); err != nil {
+		return fmt.Errorf("ping virus scanner: %w", err)
+	}
+	response, err := bufio.NewReader(connection).ReadString('\x00')
+	if err != nil {
+		return fmt.Errorf("read virus scanner ping: %w", err)
+	}
+	if strings.TrimSpace(strings.TrimSuffix(response, "\x00")) != "PONG" {
+		return fmt.Errorf("virus scanner did not report ready")
+	}
+	return nil
 }
 
 func (scanner ClamAVScanner) Scan(ctx context.Context, body io.Reader) error {

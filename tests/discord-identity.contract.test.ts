@@ -11,6 +11,6 @@ describe('Discord-Bot-Identität', () => {
     await synchronizeDiscordBotIdentity({ username: 'Marmelade', setUsername, setAvatar });
 
     expect(setUsername).toHaveBeenCalledWith('AdventsMärchenland');
-    expect(setAvatar).toHaveBeenCalledWith(discordBotIdentity.avatarUrl);
+    expect(setAvatar).not.toHaveBeenCalled();
   });
 });

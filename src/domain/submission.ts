@@ -19,7 +19,8 @@ export type JobType =
   | 'PUBLISH_SUBMISSION'
   | 'NOTIFY_SUBMITTED'
   | 'NOTIFY_REJECTION'
-  | 'PURGE_CANCELLED_CONTENT';
+  | 'PURGE_CANCELLED_CONTENT'
+  | 'DELETE_STORAGE_OBJECTS';
 
 export interface Submission {
   id: string;

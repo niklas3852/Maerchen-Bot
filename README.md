@@ -53,6 +53,8 @@ docker compose --env-file config/.env run --rm bot node dist/discord/clear-comma
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Für Status-DMs muss Discord dem Bot erlauben, Direktnachrichten zu senden. Administrator-Rechte sind nicht nötig.
 
+Das Portal meldet sich erst als bereit, wenn Datenbank, S3-kompatibler Speicher und ClamAV tatsächlich erreichbar sind; der Speicherprobe schreibt und entfernt dabei ein separates Health-Objekt. Der Worker wiederholt temporäre Outbox-Fehler mit Backoff höchstens achtmal. Danach bleibt der Job bewusst in `DEAD` (bei Veröffentlichungen zusätzlich `PUBLISH_FAILED`) für eine nachvollziehbare manuelle Prüfung – er wird durch einen Neustart nicht stillschweigend wiederbelebt.
+
 Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRYPTION=none`, weil dort ohne eingerichteten KMS keine vom Client angeforderte Serververschlüsselung möglich ist. Bei einem S3-Anbieter oder MinIO mit konfiguriertem KMS kann die Variable auf `AES256` gesetzt werden. Die Verschlüsselung des Speichervolumes und der Zugriff auf den Bucket gehören unabhängig davon zum Serverbetrieb.
 
 ## Texte und Gestaltung
@@ -66,6 +68,10 @@ Nach Änderungen an `config/message_config.json` Bot und Worker neu starten.
 Die Entwurfsseite, Portal-API, Datenbank und der Worker erzwingen dieselbe, nicht per Umgebung konfigurierbare Policy: höchstens 10 Bilder, maximal 20 MiB pro Bild und maximal 20 MiB für alle Bilder einer Einsendung zusammen. Versanddateinamen werden auf 100 Zeichen begrenzt. Die Gesamtschranke lässt bewusst Reserve unter Discords 25-MiB-Request-Limit für Multipart-Metadaten und den Embed-Body. Der veröffentlichte Text darf nach dem Zusammenführen aller Textteile höchstens 4.096 UTF-16-Zeichen lang sein; dadurch passt er vollständig in die Embed-Beschreibung. Der Worker begrenzt darüber hinaus Nachrichtentext, Embed-Felder, Embed-Gesamtlänge und Button-Beschriftungen defensiv nach den Discord-API-Grenzen.
 
 Die Grenzwerte wurden anhand der offiziellen [Discord Message Resource](https://docs.discord.com/developers/resources/message) und der aktuellen [Discord-Dateianhang-FAQ](https://support.discord.com/hc/de/articles/25444343291031-Dateianh%C3%A4nge-FAQ) festgelegt.
+
+## Datenbereinigung
+
+Der Worker bereinigt abgelaufene Sitzungen, OAuth-Versuche und nicht angehängte Portal-Uploads regelmäßig. Bei der Retention wird zuerst die Datenbanktransaktion abgeschlossen und ein dauerhafter Löschauftrag angelegt; erst danach werden die zugehörigen S3-Objekte entfernt. Dadurch kann ein fehlgeschlagener Speichervorgang keine weiterhin sichtbare Einsendung mit fehlenden Bildern erzeugen.
 
 ## Vor dem Livegang
 

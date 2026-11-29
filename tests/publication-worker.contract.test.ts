@@ -9,6 +9,12 @@ import type { ObjectStorage } from '../src/services/object-storage.js';
 import { baselineSubmission, detailWith } from './fixtures/submission.js';
 
 type RecordedMessage = MessageCreateOptions & { files: { attachment: Buffer; name: string }[] };
+type ExistingDiscordMessage = { id: string; author: { id: string }; embeds: Array<{ footer?: { text?: string | null } | null }> };
+type ExistingMessagePage = {
+  find: (predicate: (message: ExistingDiscordMessage) => boolean) => ExistingDiscordMessage | undefined;
+  last?: () => { id: string } | undefined;
+  size?: number;
+};
 
 function job(type: ClaimedJob['type']): ClaimedJob {
   return {
@@ -20,11 +26,13 @@ function job(type: ClaimedJob['type']): ClaimedJob {
   };
 }
 
-function workerHarness(initial: SubmissionDetail) {
+function workerHarness(initial: SubmissionDetail, options: { publicPages?: ExistingMessagePage[] } = {}) {
   let current = initial;
   const moderationMessages: RecordedMessage[] = [];
   const publicMessages: RecordedMessage[] = [];
   const directMessages: Array<Pick<MessageCreateOptions, 'content' | 'allowedMentions'>> = [];
+  const publicPages = [...(options.publicPages ?? [])];
+  const publicFetch = vi.fn(async () => publicPages.shift() ?? []);
 
   const moderationChannel = {
     type: ChannelType.GuildText,
@@ -38,7 +46,7 @@ function workerHarness(initial: SubmissionDetail) {
   const publicChannel = {
     type: ChannelType.GuildText,
     isTextBased: () => true,
-    messages: { fetch: async () => [] },
+    messages: { fetch: publicFetch },
     send: async (message: RecordedMessage) => {
       publicMessages.push(message);
       return { id: 'public-message-1' };
@@ -99,7 +107,8 @@ function workerHarness(initial: SubmissionDetail) {
     publicMessages,
     directMessages,
     repository,
-    storage
+    storage,
+    publicFetch
   };
 }
 
@@ -168,6 +177,51 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.publicMessages).toHaveLength(1);
     expect(harness.publicMessages[0]!.embeds![0]!.toJSON().title).toBe('🎄 Die kleine Laterne im Schnee');
     expect(harness.directMessages[0]?.content).toContain('Deine Einsendung wurde veröffentlicht');
+  });
+
+  it('findet einen bereits bestätigten Discord-Post auch nach mehr als 100 neueren Nachrichten wieder', async () => {
+    const olderPage = {
+      find: () => undefined,
+      last: () => ({ id: 'oldest-on-first-page' }),
+      size: 100
+    };
+    const recovered = {
+      id: 'published-before-crash',
+      author: { id: 'marmeladenoma-bot' },
+      embeds: [{ footer: { text: baselineSubmission.reference } }]
+    };
+    const recoveredPage = {
+      find: (predicate: (message: typeof recovered) => boolean) => predicate(recovered) ? recovered : undefined,
+      last: () => recovered,
+      size: 1
+    };
+    const harness = workerHarness(detailWith({ status: 'PUBLISHING', publicMessageId: null }), { publicPages: [olderPage, recoveredPage] });
+
+    await harness.dispatch(job('PUBLISH_SUBMISSION'));
+
+    expect(harness.publicFetch).toHaveBeenCalledTimes(2);
+    expect(harness.publicFetch).toHaveBeenLastCalledWith({ limit: 100, before: 'oldest-on-first-page' });
+    expect(harness.publicMessages).toHaveLength(0);
+    expect(harness.repository.markPublished).toHaveBeenCalledWith(baselineSubmission.id, 'published-before-crash');
+  });
+
+  it('löscht Beitragsobjekte erst über den nach dem Datenbank-Purge angelegten Storage-Job', async () => {
+    const storage = { delete: vi.fn(async () => undefined) } as unknown as ObjectStorage;
+    const repository = {} as SubmissionRepository;
+    const worker = new PublicationWorker(
+      {
+        discordToken: 'test-token', moderationChannelId: 'moderation-channel', publicChannelId: 'public-channel', interactionSigningSecret: 'baseline-contract-signing-secret', maxDraftAgeHours: 48, expiredRetentionDays: 7, rejectedRetentionDays: 30
+      },
+      repository,
+      storage,
+      { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+      {} as PublicationDiscordClient
+    );
+    const deleteJob: ClaimedJob = { ...job('DELETE_STORAGE_OBJECTS'), payload: { storageKeys: ['submissions/a/file.png'] } };
+
+    await (worker as unknown as { dispatch(next: ClaimedJob): Promise<void> }).dispatch(deleteJob);
+
+    expect(storage.delete).toHaveBeenCalledWith('submissions/a/file.png');
   });
 
   it('informiert bei Ablehnung ausschließlich über die Discord-DM', async () => {

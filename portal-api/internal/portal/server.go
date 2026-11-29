@@ -86,6 +86,14 @@ func (server *Server) serveHTTP(writer http.ResponseWriter, request *http.Reques
 			writeError(writer, http.StatusServiceUnavailable, "Der Dienst wird noch vorbereitet.")
 			return
 		}
+		if err := server.blobs.Health(healthContext); err != nil {
+			writeError(writer, http.StatusServiceUnavailable, "Der Dateispeicher wird noch vorbereitet.")
+			return
+		}
+		if err := server.scanner.Health(healthContext); err != nil {
+			writeError(writer, http.StatusServiceUnavailable, "Der Virenscanner wird noch vorbereitet.")
+			return
+		}
 		writeJSON(writer, http.StatusOK, map[string]string{"status": "ok"})
 	case "/auth/discord/start":
 		server.startDiscordLogin(writer, request)

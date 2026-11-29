@@ -143,5 +143,12 @@ export const migrations: Migration[] = [
       $$ LANGUAGE plpgsql;`,
       'CREATE CONSTRAINT TRIGGER submission_parts_discord_text_limit AFTER INSERT OR UPDATE OF submission_id, content ON submission_parts DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION enforce_discord_submission_text_limit();'
     ].join('\n')
+  },
+  {
+    id: '012_functional_resilience',
+    sql: [
+      'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
+      "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_SUBMITTED', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT', 'DELETE_STORAGE_OBJECTS'));"
+    ].join('\n')
   }
 ];

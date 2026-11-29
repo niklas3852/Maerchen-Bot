@@ -129,7 +129,12 @@ func (store *fakeStore) SubmitDraft(context.Context, string, string) (Submission
 	return store.detail.Submission, false, nil
 }
 
-type fakeBlobStore struct{ body []byte }
+type fakeBlobStore struct {
+	body      []byte
+	healthErr error
+}
+
+func (store *fakeBlobStore) Health(context.Context) error { return store.healthErr }
 
 func (store *fakeBlobStore) Put(_ context.Context, _ string, body io.Reader, _ string) error {
 	var err error
@@ -145,9 +150,12 @@ func (store *fakeBlobStore) Open(context.Context, string) (io.ReadCloser, error)
 func (store *fakeBlobStore) Delete(context.Context, string) error { return nil }
 
 type fakeScanner struct {
-	calls int
-	err   error
+	calls     int
+	err       error
+	healthErr error
 }
+
+func (scanner *fakeScanner) Health(context.Context) error { return scanner.healthErr }
 
 func (scanner *fakeScanner) Scan(_ context.Context, body io.Reader) error {
 	scanner.calls++
@@ -903,7 +911,9 @@ func TestPublicConfigReturnsConfiguredLocalImagesWithoutLogin(t *testing.T) {
 
 func TestHealthRequiresDatabaseReadinessAndProvidesSecurityHeaders(t *testing.T) {
 	store := seededStore()
-	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	blobs := &fakeBlobStore{}
+	scanner := &fakeScanner{}
+	server := testServer(store, blobs, scanner)
 	server.config.CookieSecure = true
 	ready := httptest.NewRecorder()
 	server.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/healthz", nil))
@@ -919,6 +929,22 @@ func TestHealthRequiresDatabaseReadinessAndProvidesSecurityHeaders(t *testing.T)
 	server.ServeHTTP(notReady, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if notReady.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected readiness failure, got %d", notReady.Code)
+	}
+
+	store.healthErr = nil
+	blobs.healthErr = errors.New("S3 unavailable")
+	storageNotReady := httptest.NewRecorder()
+	server.ServeHTTP(storageNotReady, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if storageNotReady.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected object-storage readiness failure, got %d", storageNotReady.Code)
+	}
+
+	blobs.healthErr = nil
+	scanner.healthErr = errors.New("ClamAV unavailable")
+	scannerNotReady := httptest.NewRecorder()
+	server.ServeHTTP(scannerNotReady, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if scannerNotReady.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected scanner readiness failure, got %d", scannerNotReady.Code)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"time"
 
 	_ "image/gif"
 	_ "image/jpeg"
@@ -23,9 +24,25 @@ import (
 )
 
 type BlobStore interface {
+	Health(ctx context.Context) error
 	Put(ctx context.Context, key string, body io.Reader, contentType string) error
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
+}
+
+// Health verifies the exact permissions the portal needs for a later upload:
+// an object can be written and removed again. It is intentionally stronger
+// than a bucket listing check, which may be unavailable for least-privilege
+// S3 credentials even though uploads work correctly.
+func (storage *S3BlobStore) Health(ctx context.Context) error {
+	key := fmt.Sprintf("health-probes/%d", time.Now().UnixNano())
+	if err := storage.Put(ctx, key, strings.NewReader("ready"), "text/plain"); err != nil {
+		return fmt.Errorf("write object-storage health probe: %w", err)
+	}
+	if err := storage.Delete(ctx, key); err != nil {
+		return fmt.Errorf("delete object-storage health probe: %w", err)
+	}
+	return nil
 }
 
 type S3BlobStore struct {

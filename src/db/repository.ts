@@ -76,6 +76,11 @@ export interface PurgeCandidate {
   storageKeys: string[];
 }
 
+export interface ExpiredPortalUpload {
+  id: string;
+  storageKey: string;
+}
+
 export type DecisionResult =
   | { kind: 'applied'; submission: Submission }
   | { kind: 'stale' };
@@ -99,6 +104,8 @@ const submissionColumns = [
   'created_at',
   'updated_at'
 ].join(', ');
+
+export const maximumOutboxJobAttempts = 8;
 
 function submissionFromRow(row: SubmissionRow): Submission {
   return {
@@ -284,30 +291,31 @@ export class SubmissionRepository {
     );
   }
 
-  async retryJob(jobId: string, attempts: number, error: string): Promise<void> {
-    const delaySeconds = Math.min(3600, Math.max(5, 2 ** Math.min(attempts, 10)));
-    await this.database.pool.query(
-      "UPDATE outbox_jobs SET status = $1::outbox_status, locked_by = NULL, locked_until = NULL, run_at = NOW() + ($2 * INTERVAL '1 second'), last_error = $3, updated_at = NOW() WHERE id = $4",
-      ['RETRY', delaySeconds, error.slice(0, 1_000), jobId]
-    );
+  async failJob(job: ClaimedJob, error: string): Promise<'RETRY' | 'DEAD'> {
+    const delaySeconds = Math.min(3600, Math.max(5, 2 ** Math.min(job.attempts, 10)));
+    const status = job.attempts >= maximumOutboxJobAttempts ? 'DEAD' : 'RETRY';
+    await this.database.transaction(async (client) => {
+      const updated = await client.query(
+        "UPDATE outbox_jobs SET status = $1::outbox_status, locked_by = NULL, locked_until = NULL, run_at = CASE WHEN $1 = 'RETRY' THEN NOW() + ($2 * INTERVAL '1 second') ELSE run_at END, last_error = $3, updated_at = NOW() WHERE id = $4 AND status = 'PROCESSING'",
+        [status, delaySeconds, error.slice(0, 1_000), job.id]
+      );
+      if (updated.rowCount !== 1 || status !== 'DEAD' || job.type !== 'PUBLISH_SUBMISSION') {
+        return;
+      }
+      await client.query(
+        "UPDATE submissions SET status = 'PUBLISH_FAILED', updated_at = NOW() WHERE id = $1 AND status = 'PUBLISHING'",
+        [job.submissionId]
+      );
+      await this.audit(client, job.submissionId, 'SYSTEM', null, 'PUBLICATION_FAILED', { error: error.slice(0, 400) });
+    });
+    return status;
   }
 
-  async recoverDeadJobs(): Promise<number> {
-    return this.database.transaction(async (client) => {
-      const result = await client.query<{ type: JobType; submission_id: string }>(
-        "UPDATE outbox_jobs SET status = 'RETRY', locked_by = NULL, locked_until = NULL, run_at = NOW(), updated_at = NOW() WHERE status = 'DEAD' RETURNING type, submission_id"
-      );
-      const publicationIds = result.rows
-        .filter((job) => job.type === 'PUBLISH_SUBMISSION')
-        .map((job) => job.submission_id);
-      if (publicationIds.length > 0) {
-        await client.query(
-          "UPDATE submissions SET status = 'PUBLISHING', updated_at = NOW() WHERE id = ANY($1::uuid[]) AND status = 'PUBLISH_FAILED'",
-          [publicationIds]
-        );
-      }
-      return result.rowCount ?? 0;
-    });
+  async recoverAbandonedJobs(): Promise<number> {
+    const result = await this.database.pool.query(
+      "UPDATE outbox_jobs SET status = 'RETRY', locked_by = NULL, locked_until = NULL, run_at = NOW(), updated_at = NOW() WHERE status = 'PROCESSING' AND locked_until < NOW()"
+    );
+    return result.rowCount ?? 0;
   }
 
   async heartbeat(workerId: string): Promise<void> {
@@ -341,6 +349,26 @@ export class SubmissionRepository {
     return result.rowCount === 1 ? { submissionId, storageKeys: result.rows[0]!.storage_keys ?? [] } : null;
   }
 
+  async listExpiredPortalUploads(limit: number): Promise<ExpiredPortalUpload[]> {
+    const result = await this.database.pool.query<{ id: string; storage_key: string }>(
+      'SELECT id, storage_key FROM portal_uploads WHERE attachment_id IS NULL AND expires_at < NOW() ORDER BY expires_at LIMIT $1',
+      [limit]
+    );
+    return result.rows.map((row) => ({ id: row.id, storageKey: row.storage_key }));
+  }
+
+  async removeExpiredPortalUpload(id: string): Promise<void> {
+    await this.database.pool.query('DELETE FROM portal_uploads WHERE id = $1 AND attachment_id IS NULL AND expires_at < NOW()', [id]);
+  }
+
+  async purgeExpiredPortalAuth(): Promise<{ sessions: number; attempts: number }> {
+    const [sessions, attempts] = await Promise.all([
+      this.database.pool.query('DELETE FROM web_sessions WHERE expires_at < NOW()'),
+      this.database.pool.query('DELETE FROM oauth_login_attempts WHERE expires_at < NOW()')
+    ]);
+    return { sessions: sessions.rowCount ?? 0, attempts: attempts.rowCount ?? 0 };
+  }
+
   async purgeSubmissionContent(submissionId: string): Promise<boolean> {
     return this.database.transaction(async (client) => {
       const locked = await client.query<{ status: string; content_purged_at: Date | null }>(
@@ -352,6 +380,8 @@ export class SubmissionRepository {
         return false;
       }
 
+      const attachments = await client.query<{ storage_key: string }>('SELECT storage_key FROM attachments WHERE submission_id = $1', [submissionId]);
+      const storageKeys = attachments.rows.map((attachment) => attachment.storage_key);
       await client.query('DELETE FROM attachments WHERE submission_id = $1', [submissionId]);
       await client.query('DELETE FROM submission_parts WHERE submission_id = $1', [submissionId]);
       await client.query(
@@ -359,6 +389,9 @@ export class SubmissionRepository {
         ['Gelöschte Einsendung', submissionId]
       );
       await this.audit(client, submissionId, 'SYSTEM', null, 'CONTENT_PURGED', {});
+      if (storageKeys.length > 0) {
+        await this.enqueue(client, submissionId, 'DELETE_STORAGE_OBJECTS', 'delete-storage:' + submissionId, { storageKeys });
+      }
       return true;
     });
   }
