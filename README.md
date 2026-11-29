@@ -28,7 +28,7 @@ Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationska
 
 1. `config/.env.example` nach `config/.env` kopieren und die Werte ausfüllen.
 2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen.
-3. Im Discord Developer Portal den OAuth2-Login für das Portal konfigurieren. **Direktnachrichten** und **Message Content** müssen für den Bot nicht aktiviert werden.
+3. Im Discord Developer Portal den OAuth2-Login für das Portal konfigurieren. **Direktnachrichten** und **Message Content** müssen für den Bot nicht aktiviert werden. Zusätzlich `ADMIN_USER_ID` mit der numerischen Discord-ID der für den Betrieb verantwortlichen Person setzen; ohne diese Angabe startet die Produktionskonfiguration bewusst nicht.
 4. Für den öffentlichen Betrieb `CADDY_DOMAIN` und `PORTAL_DISCORD_REDIRECT_URI` auf exakt dieselbe HTTPS-Domain setzen, DNS auf den Server zeigen lassen und in Discord genau diese Callback-URL hinterlegen. Caddy übernimmt Zertifikat, TLS und die Weiterleitung an die nur intern erreichbare Portal-API.
 5. Migration, Portal, Gateway-Bot, Worker und den HTTPS-Proxy starten:
 

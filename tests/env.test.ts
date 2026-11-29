@@ -24,6 +24,15 @@ function environment(overrides: Record<string, string | undefined> = {}): NodeJS
 }
 
 describe('worker configuration', () => {
+  it('requires a numeric operations administrator ID in production', () => {
+    expect(() => loadConfig(environment({ NODE_ENV: 'production' }))).toThrow(
+      'Missing required production configuration: ADMIN_USER_ID'
+    );
+    expect(() => loadConfig(environment({ NODE_ENV: 'production', ADMIN_USER_ID: 'not-a-discord-id' }))).toThrow();
+
+    expect(loadConfig(environment({ NODE_ENV: 'production', ADMIN_USER_ID: '123456789' })).adminUserId).toBe('123456789');
+  });
+
   it('permits a KMS-free local S3-compatible store explicitly', () => {
     expect(loadConfig(environment({ S3_SERVER_SIDE_ENCRYPTION: 'none' })).s3ServerSideEncryption).toBe('none');
   });
