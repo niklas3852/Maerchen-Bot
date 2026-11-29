@@ -11,7 +11,9 @@ describe('Landing-FAQ', () => {
     expect(faqSource).toContain('v-if="publicChannelUrl"');
     expect(faqSource).toContain(':href="publicChannelUrl"');
     expect(faqSource).toContain('target="_blank" rel="noreferrer"');
-    expect(faqSource).toContain('Announcements⁠🎄adventsspecial in Discord öffnen');
+    expect(faqSource).toContain('>🎄 Adventsspecial</a>');
+    expect(faqSource).toContain('<strong v-else>🎄 Adventsspecial</strong>');
+    expect(faqSource).not.toContain('Announcements⁠🎄adventsspecial');
   });
 
   it('zeigt den aktualisierten Text zum Advents-Special, Einreichen und Datenschutz', () => {
