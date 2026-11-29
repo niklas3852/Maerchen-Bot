@@ -60,6 +60,13 @@ export class PortalApi {
     return this.request(`/api/submissions/${encodeURIComponent(submissionId)}/uploads/${encodeURIComponent(attachmentId)}`, { method: 'DELETE' });
   }
 
+  reorderAttachments(submissionId: string, attachmentIds: string[]): Promise<SubmissionDetail> {
+    return this.request(`/api/submissions/${encodeURIComponent(submissionId)}/uploads/order`, {
+      method: 'PUT',
+      body: JSON.stringify({ attachmentIds })
+    });
+  }
+
   preview(id: string): Promise<SubmissionPreview> {
     return this.request(`/api/submissions/${encodeURIComponent(id)}/preview`);
   }

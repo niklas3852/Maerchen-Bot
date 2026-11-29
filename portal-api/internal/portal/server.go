@@ -284,6 +284,10 @@ func (server *Server) submissionRoute(writer http.ResponseWriter, request *http.
 		server.upload(writer, request, session, submissionID)
 		return
 	}
+	if len(parts) == 3 && parts[1] == "uploads" && parts[2] == "order" && request.Method == http.MethodPut {
+		server.reorderAttachments(writer, request, session, submissionID)
+		return
+	}
 	if len(parts) == 3 && parts[1] == "uploads" {
 		switch request.Method {
 		case http.MethodGet:
@@ -474,7 +478,40 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 		storeError(writer, err)
 		return
 	}
+	attachment.PreviewURL = fmt.Sprintf("/api/submissions/%s/uploads/%s", submissionID, attachment.ID)
 	writeJSON(writer, http.StatusCreated, attachment)
+}
+
+func (server *Server) reorderAttachments(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
+	var input ReorderAttachmentsInput
+	if err := decodeJSON(request, &input); err != nil {
+		writeError(writer, http.StatusBadRequest, "Die Bildreihenfolge konnte nicht gelesen werden.")
+		return
+	}
+	if len(input.AttachmentIDs) == 0 || len(input.AttachmentIDs) > server.config.MaxFilesPerSubmission {
+		writeError(writer, http.StatusBadRequest, "Die Bildreihenfolge ist ungültig.")
+		return
+	}
+	known := make(map[string]struct{}, len(input.AttachmentIDs))
+	for _, attachmentID := range input.AttachmentIDs {
+		if strings.TrimSpace(attachmentID) == "" {
+			writeError(writer, http.StatusBadRequest, "Die Bildreihenfolge ist ungültig.")
+			return
+		}
+		if _, exists := known[attachmentID]; exists {
+			writeError(writer, http.StatusBadRequest, "Die Bildreihenfolge ist ungültig.")
+			return
+		}
+		known[attachmentID] = struct{}{}
+	}
+	detail, err := server.store.ReorderAttachments(request.Context(), submissionID, session.User.ID, input.AttachmentIDs)
+	if err != nil {
+		storeError(writer, err)
+		return
+	}
+	server.correlateSubmission(request, detail.Submission)
+	server.decorateDetail(&detail)
+	writeJSON(writer, http.StatusOK, detail)
 }
 
 func nextFilePart(reader *multipart.Reader) (*multipart.Part, error) {
@@ -652,6 +689,9 @@ func totalCharacters(parts []DraftPartInput) int {
 
 func (server *Server) decorateDetail(detail *SubmissionDetail) {
 	server.decorateSubmission(&detail.Submission)
+	for index := range detail.Attachments {
+		detail.Attachments[index].PreviewURL = fmt.Sprintf("/api/submissions/%s/uploads/%s", detail.ID, detail.Attachments[index].ID)
+	}
 }
 
 func (server *Server) decorateSubmission(submission *Submission) {

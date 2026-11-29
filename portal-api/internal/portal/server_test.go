@@ -18,20 +18,21 @@ import (
 )
 
 type fakeStore struct {
-	attemptStateHash string
-	attemptVerifier  string
-	attemptReturn    string
-	session          Session
-	sessionHash      string
-	statuses         []SubmissionStatus
-	detail           SubmissionDetail
-	asset            UploadedAsset
-	lastUpdate       UpdateDraftInput
-	healthErr        error
-	submitErr        error
-	consumeErr       error
-	oauthAttempt     OAuthAttempt
-	sessionCreates   int
+	attemptStateHash    string
+	attemptVerifier     string
+	attemptReturn       string
+	session             Session
+	sessionHash         string
+	statuses            []SubmissionStatus
+	detail              SubmissionDetail
+	asset               UploadedAsset
+	lastUpdate          UpdateDraftInput
+	lastAttachmentOrder []string
+	healthErr           error
+	submitErr           error
+	consumeErr          error
+	oauthAttempt        OAuthAttempt
+	sessionCreates      int
 }
 
 func (store *fakeStore) Health(context.Context) error { return store.healthErr }
@@ -81,6 +82,21 @@ func (store *fakeStore) UpdateDraft(_ context.Context, _ string, _ string, input
 func (store *fakeStore) AttachUploaded(_ context.Context, _ string, _ string, asset UploadedAsset, _ time.Time, _ int) (Attachment, error) {
 	store.asset = asset
 	return Attachment{ID: "attachment-1", OriginalName: asset.OriginalName, SafeName: asset.SafeName, Mime: asset.Mime, SizeBytes: asset.SizeBytes}, nil
+}
+func (store *fakeStore) ReorderAttachments(_ context.Context, _ string, _ string, attachmentIDs []string) (SubmissionDetail, error) {
+	store.lastAttachmentOrder = append([]string(nil), attachmentIDs...)
+	byID := make(map[string]Attachment, len(store.detail.Attachments))
+	for _, attachment := range store.detail.Attachments {
+		byID[attachment.ID] = attachment
+	}
+	attachments := make([]Attachment, 0, len(attachmentIDs))
+	for ordinal, attachmentID := range attachmentIDs {
+		attachment := byID[attachmentID]
+		attachment.Ordinal = ordinal + 1
+		attachments = append(attachments, attachment)
+	}
+	store.detail.Attachments = attachments
+	return store.detail, nil
 }
 func (store *fakeStore) RemoveAttachment(context.Context, string, string, string) (string, error) {
 	return "object-key", nil
@@ -403,6 +419,47 @@ func TestPreviewUsesThePublicEmbedDataAndOwnedAttachmentURLs(t *testing.T) {
 	}
 }
 
+func TestReorderAttachmentsPersistsTheRequestedOrderAndReturnsPostcardURLs(t *testing.T) {
+	store := seededStore()
+	store.detail.Attachments = []Attachment{
+		{ID: "attachment-1", OriginalName: "first.png", SafeName: "first.png", Mime: "image/png", SizeBytes: 12, Ordinal: 1},
+		{ID: "attachment-2", OriginalName: "second.png", SafeName: "second.png", Mime: "image/png", SizeBytes: 12, Ordinal: 2},
+	}
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	request := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1/uploads/order")
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.Body = io.NopCloser(strings.NewReader(`{"attachmentIds":["attachment-2","attachment-1"]}`))
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("reorder response = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if len(store.lastAttachmentOrder) != 2 || store.lastAttachmentOrder[0] != "attachment-2" || store.lastAttachmentOrder[1] != "attachment-1" {
+		t.Fatalf("reorder was not passed to the store: %#v", store.lastAttachmentOrder)
+	}
+	for _, expected := range []string{"\"ordinal\":1", "\"previewUrl\":\"/api/submissions/submission-1/uploads/attachment-2\""} {
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Fatalf("reorder response did not contain %q: %s", expected, response.Body.String())
+		}
+	}
+}
+
+func TestReorderAttachmentsRejectsDuplicateIDs(t *testing.T) {
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	request := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1/uploads/order")
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.Body = io.NopCloser(strings.NewReader(`{"attachmentIds":["attachment-1","attachment-1"]}`))
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate reorder response = %d, want 400: %s", response.Code, response.Body.String())
+	}
+}
+
 func TestPreviewReturnsAnEmptyAttachmentArrayForFreshDrafts(t *testing.T) {
 	store := seededStore()
 	store.detail.Attachments = nil
@@ -475,6 +532,9 @@ func (store *foreignSubmissionStore) UpdateDraft(context.Context, string, string
 func (store *foreignSubmissionStore) RemoveAttachment(context.Context, string, string, string) (string, error) {
 	return "", ErrNotFound
 }
+func (store *foreignSubmissionStore) ReorderAttachments(context.Context, string, string, []string) (SubmissionDetail, error) {
+	return SubmissionDetail{}, ErrNotFound
+}
 func (store *foreignSubmissionStore) CancelDraft(context.Context, string, string) error {
 	return ErrNotFound
 }
@@ -496,6 +556,7 @@ func TestForeignSubmissionIsHiddenAcrossEverySubmissionRoute(t *testing.T) {
 		{name: "preview", method: http.MethodGet, path: "/api/submissions/foreign/preview"},
 		{name: "submit", method: http.MethodPost, path: "/api/submissions/foreign/submit"},
 		{name: "upload", method: http.MethodPost, path: "/api/submissions/foreign/uploads"},
+		{name: "reorder uploads", method: http.MethodPut, path: "/api/submissions/foreign/uploads/order", body: strings.NewReader(`{"attachmentIds":["attachment"]}`)},
 		{name: "view upload", method: http.MethodGet, path: "/api/submissions/foreign/uploads/attachment"},
 		{name: "remove upload", method: http.MethodDelete, path: "/api/submissions/foreign/uploads/attachment"},
 	}

@@ -113,6 +113,7 @@ type Attachment struct {
 	SafeName     string    `json:"safeName"`
 	Mime         string    `json:"mime"`
 	SizeBytes    int64     `json:"sizeBytes"`
+	Ordinal      int       `json:"ordinal"`
 	CreatedAt    time.Time `json:"createdAt"`
 	PreviewURL   string    `json:"previewUrl,omitempty"`
 }
@@ -151,6 +152,10 @@ type UpdateDraftInput struct {
 	Title      string           `json:"title"`
 	Parts      []DraftPartInput `json:"parts"`
 	EmbedColor string           `json:"embedColor"`
+}
+
+type ReorderAttachmentsInput struct {
+	AttachmentIDs []string `json:"attachmentIds"`
 }
 
 type UploadedAsset struct {

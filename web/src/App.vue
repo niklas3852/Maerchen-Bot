@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ApiError, newIdempotencyKey, PortalApi } from './api/client';
 import {
   formatDate,
-  formatFileSize,
   matchesFilter,
   presentationFor,
   timelineFor,
@@ -24,7 +23,7 @@ import { parsePortalRoute, pathForFilter, pathForSubmission } from './portal-rou
 import { imageUploadAccept, imageUploadDescription, isSupportedImageUpload } from './upload-policy';
 
 type Screen = 'landing' | 'hub' | 'editor' | 'detail';
-type UploadState = { id: string; name: string; progress: number; state: 'uploading' | 'failed'; error?: string };
+type UploadState = { id: string; name: string; previewUrl?: string; progress: number; state: 'uploading' | 'failed'; error?: string };
 type HistoryMode = 'push' | 'replace' | 'none';
 
 const api = new PortalApi();
@@ -42,6 +41,8 @@ const draftParts = ref<string[]>(['']);
 const draftEmbedColor = ref<string>(defaultDiscordEmbedColor);
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
 const uploads = ref<UploadState[]>([]);
+const draggedAttachmentID = ref<string | null>(null);
+const attachmentOrderSaving = ref(false);
 const reviewConfirmed = ref(false);
 const faviconUrl = ref<string>();
 const faviconLoadFailed = ref(false);
@@ -79,6 +80,7 @@ const currentPresentation = computed(() => selectedDetail.value ? presentationFo
 const editable = computed(() => selectedDetail.value?.status === 'DRAFT');
 const draftErrors = computed(() => validationErrors(draftTitle.value, draftParts.value, selectedDetail.value?.attachments.length ?? 0));
 const hasPendingUploads = computed(() => uploads.value.some((upload) => upload.state === 'uploading'));
+const attachmentInteractionsDisabled = computed(() => !editable.value || busy.value || hasPendingUploads.value || attachmentOrderSaving.value);
 const canReview = computed(() => editable.value && draftErrors.value.length === 0 && !busy.value && !hasPendingUploads.value);
 const totalCharacters = computed(() => draftParts.value.reduce((total, part) => total + [...part].length, 0));
 const timeline = computed(() => selectedDetail.value ? timelineFor(selectedDetail.value) : []);
@@ -90,6 +92,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   if (saveTimer) clearTimeout(saveTimer);
+  uploads.value.forEach(releaseUploadPreview);
   window.removeEventListener('popstate', handleHistoryNavigation);
 });
 
@@ -254,6 +257,7 @@ function applyDetail(detail: SubmissionDetail): void {
   draftTitle.value = detail.title ?? '';
   draftParts.value = detail.parts.length ? detail.parts.map((part) => part.content) : [''];
   draftEmbedColor.value = detail.embedColor || defaultDiscordEmbedColor;
+  uploads.value.forEach(releaseUploadPreview);
   uploads.value = [];
   draftVersion = 0;
   // Details originate from the server, so the freshly opened draft is already
@@ -340,6 +344,79 @@ async function loadPreview(id: string): Promise<void> {
   }
 }
 
+function attachmentPreviewUrl(attachment: Attachment): string {
+  if (attachment.previewUrl) return attachment.previewUrl;
+  const submissionID = selectedDetail.value?.id;
+  return submissionID ? `/api/submissions/${encodeURIComponent(submissionID)}/uploads/${encodeURIComponent(attachment.id)}` : '';
+}
+
+function releaseUploadPreview(upload: UploadState): void {
+  if (upload.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(upload.previewUrl);
+}
+
+function dismissFailedUpload(upload: UploadState): void {
+  if (upload.state !== 'failed') return;
+  releaseUploadPreview(upload);
+  uploads.value = uploads.value.filter((candidate) => candidate !== upload);
+}
+
+function startAttachmentDrag(event: DragEvent, attachmentID: string): void {
+  if (attachmentInteractionsDisabled.value) {
+    event.preventDefault();
+    return;
+  }
+  draggedAttachmentID.value = attachmentID;
+  event.dataTransfer?.setData('text/plain', attachmentID);
+  if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+}
+
+function finishAttachmentDrag(): void {
+  draggedAttachmentID.value = null;
+}
+
+async function dropAttachment(event: DragEvent, targetID: string): Promise<void> {
+  event.preventDefault();
+  const sourceID = draggedAttachmentID.value ?? event.dataTransfer?.getData('text/plain');
+  if (!sourceID || sourceID === targetID || attachmentInteractionsDisabled.value) {
+    finishAttachmentDrag();
+    return;
+  }
+
+  const submissionID = selectedDetail.value?.id;
+  if (!submissionID) return;
+  let originalAttachments: Attachment[] | undefined;
+  attachmentOrderSaving.value = true;
+  try {
+    if (!await saveDraft() || selectedDetail.value?.id !== submissionID) return;
+    const detail = selectedDetail.value;
+    const sourceIndex = detail.attachments.findIndex((attachment) => attachment.id === sourceID);
+    const targetIndex = detail.attachments.findIndex((attachment) => attachment.id === targetID);
+    if (sourceIndex === -1 || targetIndex === -1) return;
+
+    originalAttachments = [...detail.attachments];
+    const attachments = [...detail.attachments];
+    const [movedAttachment] = attachments.splice(sourceIndex, 1);
+    attachments.splice(targetIndex, 0, movedAttachment!);
+    selectedDetail.value = { ...detail, attachments };
+
+    const saved = await api.reorderAttachments(submissionID, attachments.map((attachment) => attachment.id));
+    if (selectedDetail.value?.id === submissionID) {
+      selectedDetail.value = { ...saved, auditEvents: saved.auditEvents ?? [] };
+      upsertSummary(saved);
+      reviewConfirmed.value = false;
+      await loadPreview(submissionID);
+    }
+  } catch (error) {
+    if (originalAttachments && selectedDetail.value?.id === submissionID) {
+      selectedDetail.value = { ...selectedDetail.value, attachments: originalAttachments };
+    }
+    showError(error, 'Die Bildreihenfolge konnte nicht gespeichert werden.');
+  } finally {
+    attachmentOrderSaving.value = false;
+    finishAttachmentDrag();
+  }
+}
+
 async function handleFiles(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
@@ -367,7 +444,13 @@ async function handleFiles(event: Event): Promise<void> {
   }
   reviewConfirmed.value = false;
   for (const file of imageFiles) {
-    const upload: UploadState = { id: `${file.name}-${file.lastModified}-${uploads.value.length}`, name: file.name, progress: 0, state: 'uploading' };
+    const upload: UploadState = {
+      id: `${file.name}-${file.lastModified}-${uploads.value.length}`,
+      name: file.name,
+      previewUrl: URL.createObjectURL(file),
+      progress: 0,
+      state: 'uploading'
+    };
     const submissionID: string = selectedDetail.value!.id;
     saveState.value = 'saving';
     uploads.value.push(upload);
@@ -382,6 +465,7 @@ async function handleFiles(event: Event): Promise<void> {
       }
       // The upload is complete once the API confirms the attachment. Do not
       // keep the editor locked while its optional Discord preview refreshes.
+      releaseUploadPreview(upload);
       uploads.value = uploads.value.filter((candidate) => candidate !== upload);
       if (isCurrentDraft && !await saveDraft()) void loadPreview(submissionID);
     } catch (error) {
@@ -394,8 +478,14 @@ async function handleFiles(event: Event): Promise<void> {
   }
 }
 
+function confirmRemoveAttachment(attachment: Attachment): void {
+  if (attachmentInteractionsDisabled.value) return;
+  const confirmed = window.confirm(`„${attachment.originalName}“ wirklich löschen?`);
+  if (confirmed) void removeAttachment(attachment);
+}
+
 async function removeAttachment(attachment: Attachment): Promise<void> {
-  if (!selectedDetail.value || hasPendingUploads.value) return;
+  if (!selectedDetail.value || hasPendingUploads.value || attachmentOrderSaving.value) return;
   busy.value = true;
   try {
     await api.deleteAttachment(selectedDetail.value.id, attachment.id);
@@ -526,7 +616,7 @@ function messageFor(error: unknown, fallback: string): string { return error ins
             <label class="field-label" for="draft-title">Titel <span>max. 180 Zeichen</span></label><input id="draft-title" v-model="draftTitle" class="text-input" maxlength="180" autocomplete="off" placeholder="Gib deiner Einsendung einen Titel" />
             <fieldset class="embed-color-picker"><legend class="field-label">Embed-Farbe <span>für die veröffentlichte Discord-Nachricht</span></legend><div class="embed-color-picker__options" role="radiogroup" aria-label="Embed-Farbe auswählen"><button v-for="color in discordEmbedColors" :key="color.value" class="embed-color-option" :class="{ 'embed-color-option--selected': draftEmbedColor === color.value }" :style="discordSwatchStyle(color.value)" type="button" role="radio" :aria-checked="draftEmbedColor === color.value" :aria-label="`${color.label} auswählen`" @click="draftEmbedColor = color.value"><span class="embed-color-option__swatch" aria-hidden="true"></span><span>{{ color.label }}</span></button></div></fieldset>
             <div class="parts-heading"><label class="field-label" for="draft-part-0">Deine Textteile</label><button class="inline-action" type="button" @click="addTextPart">+ Textteil</button></div><div class="text-parts"><div v-for="(_, index) in draftParts" :key="index" class="text-part"><div class="text-part__label"><span>Teil {{ index + 1 }}</span><button v-if="draftParts.length > 1" type="button" @click="removeTextPart(index)">Entfernen</button></div><textarea :id="`draft-part-${index}`" v-model="draftParts[index]" class="text-area" maxlength="4000" :rows="index === 0 ? 7 : 4" :placeholder="index === 0 ? 'Schreib einfach los – du kannst jederzeit weitermachen.' : 'Nächster Abschnitt'" /></div></div><p class="character-count" :class="{ 'character-count--warn': totalCharacters > 11_000 }">{{ totalCharacters.toLocaleString('de-DE') }} / 12.000 Zeichen</p>
-            <label class="upload-zone" :class="{ 'upload-zone--disabled': busy || hasPendingUploads }" for="files"><span class="upload-zone__icon" aria-hidden="true">↥</span><span><strong>Bilder hinzufügen</strong><small>{{ imageUploadDescription }} · bis 10 MB · {{ selectedDetail.attachments.length }}/10 Bilder</small></span><input id="files" type="file" :accept="imageUploadAccept" multiple :disabled="busy || hasPendingUploads" @change="handleFiles" /></label><ul v-if="selectedDetail.attachments.length || uploads.length" class="attachment-list" aria-label="Anhänge"><li v-for="attachment in selectedDetail.attachments" :key="attachment.id"><span class="attachment-icon" aria-hidden="true">⌁</span><span><strong>{{ attachment.originalName }}</strong><small>{{ formatFileSize(attachment.sizeBytes) }} · {{ attachment.mime }}</small></span><button type="button" :disabled="busy || hasPendingUploads" @click="removeAttachment(attachment)">Entfernen</button></li><li v-for="upload in uploads" :key="upload.id" class="attachment-list__upload"><span class="attachment-icon" aria-hidden="true">◌</span><span><strong>{{ upload.name }}</strong><small v-if="upload.error" class="upload-error">{{ upload.error }}</small><small v-else>Wird hochgeladen · {{ upload.progress }} %</small></span></li></ul><ul v-if="draftErrors.length" class="validation-list" aria-live="polite"><li v-for="error in draftErrors" :key="error">{{ error }}</li></ul><div class="editor-actions"><button class="button button--danger-quiet" type="button" :disabled="busy" @click="archiveDraft">Entwurf archivieren</button><div><button v-if="!reviewConfirmed" class="button button--primary" type="button" :disabled="!canReview" @click="reviewDraft">Zur Bestätigung prüfen <span aria-hidden="true">→</span></button><button v-else class="button button--primary" type="button" :disabled="busy || hasPendingUploads" @click="confirmAndSubmitDraft">Jetzt einsenden <span aria-hidden="true">→</span></button></div></div><p v-if="reviewConfirmed" class="ready-note"><span aria-hidden="true">✓</span> Alles sieht bereit aus. Mit dem nächsten Klick gibst du die Einsendung verbindlich an das Team weiter.</p>
+            <label class="upload-zone" :class="{ 'upload-zone--disabled': busy || hasPendingUploads }" for="files"><span class="upload-zone__icon" aria-hidden="true">↥</span><span><strong>Bilder hinzufügen</strong><small>{{ imageUploadDescription }} · bis 10 MB · {{ selectedDetail.attachments.length }}/10 Bilder</small></span><input id="files" type="file" :accept="imageUploadAccept" multiple :disabled="busy || hasPendingUploads" @change="handleFiles" /></label><ul v-if="selectedDetail.attachments.length || uploads.length" class="attachment-postcards" aria-label="Bilder – Reihenfolge mit Ziehen ändern"><li v-for="(attachment, index) in selectedDetail.attachments" :key="attachment.id" class="attachment-postcard" :class="{ 'attachment-postcard--dragging': draggedAttachmentID === attachment.id, 'attachment-postcard--locked': attachmentInteractionsDisabled }" :draggable="!attachmentInteractionsDisabled" @dragstart="startAttachmentDrag($event, attachment.id)" @dragend="finishAttachmentDrag" @dragover.prevent @drop="dropAttachment($event, attachment.id)"><img class="attachment-postcard__image" :src="attachmentPreviewUrl(attachment)" :alt="`${attachment.originalName} · Bild ${index + 1}`" /><button class="attachment-postcard__remove" type="button" :disabled="attachmentInteractionsDisabled" :aria-label="`Bild „${attachment.originalName}“ löschen`" title="Bild löschen" @click.stop="confirmRemoveAttachment(attachment)">×</button><span class="sr-only">Bild {{ index + 1 }}. Zum Ändern der Reihenfolge ziehen.</span></li><li v-for="upload in uploads" :key="upload.id" class="attachment-postcard attachment-postcard--upload"><img v-if="upload.previewUrl" class="attachment-postcard__image" :src="upload.previewUrl" :alt="upload.name" /><span v-else class="attachment-postcard__placeholder" aria-hidden="true">✦</span><p><strong>{{ upload.state === 'uploading' ? 'Wird hochgeladen' : 'Upload fehlgeschlagen' }}</strong><small v-if="upload.error" class="upload-error">{{ upload.error }}</small><small v-else>{{ upload.progress }} %</small></p><button v-if="upload.state === 'failed'" class="attachment-postcard__remove" type="button" :aria-label="`Upload „${upload.name}“ ausblenden`" title="Upload ausblenden" @click="dismissFailedUpload(upload)">×</button></li></ul><ul v-if="draftErrors.length" class="validation-list" aria-live="polite"><li v-for="error in draftErrors" :key="error">{{ error }}</li></ul><div class="editor-actions"><button class="button button--danger-quiet" type="button" :disabled="busy" @click="archiveDraft">Entwurf archivieren</button><div><button v-if="!reviewConfirmed" class="button button--primary" type="button" :disabled="!canReview" @click="reviewDraft">Zur Bestätigung prüfen <span aria-hidden="true">→</span></button><button v-else class="button button--primary" type="button" :disabled="busy || hasPendingUploads" @click="confirmAndSubmitDraft">Jetzt einsenden <span aria-hidden="true">→</span></button></div></div><p v-if="reviewConfirmed" class="ready-note"><span aria-hidden="true">✓</span> Alles sieht bereit aus. Mit dem nächsten Klick gibst du die Einsendung verbindlich an das Team weiter.</p>
           </div>
           <aside class="preview-panel" aria-labelledby="preview-title"><div class="preview-panel__heading"><div><h2 id="preview-title">Discord Vorschau</h2></div></div><p class="preview-panel__note">So sieht dein Beitrag aus, wenn du ihn absendest und er veröffentlicht wird. Die Vorschau aktualisiert sich in Echtzeit mit deinen Texten und Bildern.</p><DiscordPreview v-if="serverPreview" :preview="serverPreview" :avatar-url="discordBotAvatarUrl" /><div v-else class="preview-loading">Vorschau wird vorbereitet …</div></aside>
         </section>

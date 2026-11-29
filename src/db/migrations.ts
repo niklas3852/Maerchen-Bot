@@ -104,5 +104,15 @@ export const migrations: Migration[] = [
       'ALTER TABLE submissions DROP CONSTRAINT submissions_embed_color_check;',
       "ALTER TABLE submissions ADD CONSTRAINT submissions_embed_color_check CHECK (embed_color IN ('#B52F52', '#2F6FA3', '#D4A72C', '#286B52', '#7A3E63', '#C86F3C', '#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245', '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'));"
     ].join('\n')
+  },
+  {
+    id: '010_attachment_ordering',
+    sql: [
+      'ALTER TABLE attachments ADD COLUMN ordinal INTEGER;',
+      'WITH ranked AS (SELECT id, ROW_NUMBER() OVER (PARTITION BY submission_id ORDER BY created_at ASC, id ASC)::INTEGER AS ordinal FROM attachments) UPDATE attachments SET ordinal = ranked.ordinal FROM ranked WHERE attachments.id = ranked.id;',
+      'ALTER TABLE attachments ALTER COLUMN ordinal SET NOT NULL;',
+      'ALTER TABLE attachments ADD CONSTRAINT attachments_submission_ordinal_key UNIQUE (submission_id, ordinal);',
+      'DROP INDEX IF EXISTS attachments_submission_idx;'
+    ].join('\n')
   }
 ];

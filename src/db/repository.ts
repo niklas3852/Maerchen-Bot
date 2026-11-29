@@ -51,6 +51,7 @@ type AttachmentRow = {
   sha256: string;
   storage_key: string;
   scan_status: 'CLEAN';
+  ordinal: number;
   created_at: Date;
 };
 
@@ -149,6 +150,7 @@ function attachmentFromRow(row: AttachmentRow): SubmissionAttachment {
     sha256: row.sha256,
     storageKey: row.storage_key,
     scanStatus: row.scan_status,
+    ordinal: row.ordinal,
     createdAt: row.created_at
   };
 }
@@ -172,7 +174,7 @@ export class SubmissionRepository {
         [submissionId]
       ),
       this.database.pool.query<AttachmentRow>(
-        'SELECT id, submission_id, source_message_id, origin, source_id, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status, created_at FROM attachments WHERE submission_id = $1 ORDER BY created_at',
+        'SELECT id, submission_id, source_message_id, origin, source_id, original_name, safe_name, declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status, ordinal, created_at FROM attachments WHERE submission_id = $1 ORDER BY ordinal',
         [submissionId]
       )
     ]);

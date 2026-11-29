@@ -49,6 +49,7 @@ export type Attachment = {
   safeName: string;
   mime: string;
   sizeBytes: number;
+  ordinal: number;
   createdAt: string;
   previewUrl?: string;
 };
@@ -107,6 +108,7 @@ const auditLabels: Record<string, string> = {
   WEB_DRAFT_UPDATED: 'Entwurf gespeichert',
   WEB_ATTACHMENT_ADDED: 'Anhang hinzugefügt',
   WEB_ATTACHMENT_REMOVED: 'Anhang entfernt',
+  WEB_ATTACHMENTS_REORDERED: 'Bildreihenfolge geändert',
   WEB_SUBMITTED_FOR_REVIEW: 'An das Team gesendet',
   WEB_DRAFT_CANCELLED: 'Entwurf archiviert',
   APPROVED: 'Vom Team angenommen',

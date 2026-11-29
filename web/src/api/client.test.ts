@@ -63,6 +63,20 @@ describe('PortalApi', () => {
     expect(JSON.parse(String(options.body))).toMatchObject({ title: 'Winterlicht', embedColor: '#2F6FA3' });
   });
 
+  it('persists a dragged postcard order with CSRF protection', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'draft-1', attachments: [] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new PortalApi();
+    api.setCSRFToken('csrf-token');
+
+    await api.reorderAttachments('draft-1', ['attachment-2', 'attachment-1']);
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/submissions/draft-1/uploads/order', expect.objectContaining({ method: 'PUT' }));
+    const options = fetchMock.mock.calls[0]?.[1] as RequestInit;
+    expect(JSON.parse(String(options.body))).toEqual({ attachmentIds: ['attachment-2', 'attachment-1'] });
+    expect(new Headers(options.headers).get('X-CSRF-Token')).toBe('csrf-token');
+  });
+
   it('finishes an image upload even when the browser has no final progress event', async () => {
     vi.stubGlobal('XMLHttpRequest', FakeUploadRequest as unknown as typeof XMLHttpRequest);
     const api = new PortalApi();

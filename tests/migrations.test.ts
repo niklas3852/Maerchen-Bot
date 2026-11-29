@@ -45,4 +45,12 @@ describe('database migrations', () => {
     expect(christmasColors?.sql).toContain("'#D4A72C'");
     expect(christmasColors?.sql).toContain("'#5865F2'");
   });
+
+  it('persists a unique attachment order for postcard uploads', () => {
+    const attachmentOrdering = migrations.find((candidate) => candidate.id === '010_attachment_ordering');
+
+    expect(attachmentOrdering?.sql).toContain('ADD COLUMN ordinal INTEGER');
+    expect(attachmentOrdering?.sql).toContain('PARTITION BY submission_id ORDER BY created_at ASC, id ASC');
+    expect(attachmentOrdering?.sql).toContain('UNIQUE (submission_id, ordinal)');
+  });
 });

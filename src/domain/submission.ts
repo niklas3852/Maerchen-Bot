@@ -66,6 +66,7 @@ export interface SubmissionAttachment {
   sha256: string;
   storageKey: string;
   scanStatus: 'CLEAN';
+  ordinal: number;
   createdAt: Date;
 }
 

@@ -55,6 +55,7 @@ export const baselineSubmission: SubmissionDetail = {
       sha256: 'a'.repeat(64),
       storageKey: 'submissions/6b792d5e/laterne-im-schnee.png',
       scanStatus: 'CLEAN',
+      ordinal: 1,
       createdAt: new Date('2026-11-28T12:02:00.000Z')
     },
     {
@@ -71,6 +72,7 @@ export const baselineSubmission: SubmissionDetail = {
       sha256: 'b'.repeat(64),
       storageKey: 'submissions/6b792d5e/winterhimmel.avif',
       scanStatus: 'CLEAN',
+      ordinal: 2,
       createdAt: new Date('2026-11-28T12:03:00.000Z')
     }
   ]

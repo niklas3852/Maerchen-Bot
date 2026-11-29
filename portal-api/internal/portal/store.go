@@ -33,6 +33,7 @@ type Store interface {
 	CreateDraft(context.Context, User, string) (Submission, error)
 	UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error)
 	AttachUploaded(context.Context, string, string, UploadedAsset, time.Time, int) (Attachment, error)
+	ReorderAttachments(context.Context, string, string, []string) (SubmissionDetail, error)
 	RemoveAttachment(context.Context, string, string, string) (string, error)
 	CancelDraft(context.Context, string, string) error
 	SubmitDraft(context.Context, string, string) (Submission, bool, error)
@@ -222,8 +223,8 @@ func (store *PostgresStore) loadDetail(ctx context.Context, submission Submissio
 		return SubmissionDetail{}, err
 	}
 	attachments, err := store.pool.Query(ctx, `
-		SELECT id, original_name, safe_name, detected_mime, size_bytes, created_at FROM attachments
-		WHERE submission_id = $1 ORDER BY created_at
+		SELECT id, original_name, safe_name, detected_mime, size_bytes, ordinal, created_at FROM attachments
+		WHERE submission_id = $1 ORDER BY ordinal
 	`, submission.ID)
 	if err != nil {
 		return SubmissionDetail{}, err
@@ -231,7 +232,7 @@ func (store *PostgresStore) loadDetail(ctx context.Context, submission Submissio
 	defer attachments.Close()
 	for attachments.Next() {
 		var attachment Attachment
-		if err := attachments.Scan(&attachment.ID, &attachment.OriginalName, &attachment.SafeName, &attachment.Mime, &attachment.SizeBytes, &attachment.CreatedAt); err != nil {
+		if err := attachments.Scan(&attachment.ID, &attachment.OriginalName, &attachment.SafeName, &attachment.Mime, &attachment.SizeBytes, &attachment.Ordinal, &attachment.CreatedAt); err != nil {
 			return SubmissionDetail{}, err
 		}
 		detail.Attachments = append(detail.Attachments, attachment)
@@ -389,6 +390,10 @@ func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, au
 	if existing >= maximumFiles {
 		return Attachment{}, fmt.Errorf("attachment limit reached")
 	}
+	var nextOrdinal int
+	if err := transaction.QueryRow(ctx, `SELECT COALESCE(MAX(ordinal), 0) + 1 FROM attachments WHERE submission_id = $1`, submissionID).Scan(&nextOrdinal); err != nil {
+		return Attachment{}, err
+	}
 	attachmentID, err := newUUID()
 	if err != nil {
 		return Attachment{}, err
@@ -397,11 +402,11 @@ func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, au
 	var attachment Attachment
 	err = transaction.QueryRow(ctx, `
 		INSERT INTO attachments (id, submission_id, source_message_id, origin, source_id, original_name, safe_name,
-		                         declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status)
-		VALUES ($1, $2, $3, 'WEB_PORTAL', $3, $4, $5, $6, $6, $7, $8, $9, 'CLEAN')
-		RETURNING id, original_name, safe_name, detected_mime, size_bytes, created_at
-	`, attachmentID, submissionID, sourceID, asset.OriginalName, asset.SafeName, asset.Mime, asset.SizeBytes, asset.SHA256, asset.StorageKey).Scan(
-		&attachment.ID, &attachment.OriginalName, &attachment.SafeName, &attachment.Mime, &attachment.SizeBytes, &attachment.CreatedAt,
+		                         declared_mime, detected_mime, size_bytes, sha256, storage_key, scan_status, ordinal)
+		VALUES ($1, $2, $3, 'WEB_PORTAL', $3, $4, $5, $6, $6, $7, $8, $9, 'CLEAN', $10)
+		RETURNING id, original_name, safe_name, detected_mime, size_bytes, ordinal, created_at
+	`, attachmentID, submissionID, sourceID, asset.OriginalName, asset.SafeName, asset.Mime, asset.SizeBytes, asset.SHA256, asset.StorageKey, nextOrdinal).Scan(
+		&attachment.ID, &attachment.OriginalName, &attachment.SafeName, &attachment.Mime, &attachment.SizeBytes, &attachment.Ordinal, &attachment.CreatedAt,
 	)
 	if err != nil {
 		return Attachment{}, err
@@ -424,6 +429,80 @@ func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, au
 		return Attachment{}, err
 	}
 	return attachment, nil
+}
+
+func (store *PostgresStore) ReorderAttachments(ctx context.Context, submissionID, authorID string, attachmentIDs []string) (SubmissionDetail, error) {
+	transaction, err := store.pool.Begin(ctx)
+	if err != nil {
+		return SubmissionDetail{}, err
+	}
+	defer func() { _ = transaction.Rollback(ctx) }()
+
+	var status SubmissionStatus
+	err = transaction.QueryRow(ctx, `SELECT status::text FROM submissions WHERE id = $1 AND author_id = $2 FOR UPDATE`, submissionID, authorID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SubmissionDetail{}, ErrNotFound
+	}
+	if err != nil {
+		return SubmissionDetail{}, err
+	}
+	if status != StatusDraft {
+		return SubmissionDetail{}, ErrInvalidState
+	}
+
+	rows, err := transaction.Query(ctx, `SELECT id FROM attachments WHERE submission_id = $1 ORDER BY ordinal FOR UPDATE`, submissionID)
+	if err != nil {
+		return SubmissionDetail{}, err
+	}
+	defer rows.Close()
+	current := make(map[string]struct{})
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return SubmissionDetail{}, err
+		}
+		current[id] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return SubmissionDetail{}, err
+	}
+	if len(current) != len(attachmentIDs) {
+		return SubmissionDetail{}, ErrInvalidState
+	}
+	for _, attachmentID := range attachmentIDs {
+		if _, found := current[attachmentID]; !found {
+			return SubmissionDetail{}, ErrInvalidState
+		}
+		delete(current, attachmentID)
+	}
+	if len(current) != 0 {
+		return SubmissionDetail{}, ErrInvalidState
+	}
+
+	// Move every current ordinal out of the target range before assigning the
+	// requested order, so the unique per-submission constraint is never crossed.
+	if _, err := transaction.Exec(ctx, `UPDATE attachments SET ordinal = ordinal + $2 WHERE submission_id = $1`, submissionID, len(attachmentIDs)+1); err != nil {
+		return SubmissionDetail{}, err
+	}
+	for ordinal, attachmentID := range attachmentIDs {
+		result, err := transaction.Exec(ctx, `UPDATE attachments SET ordinal = $1 WHERE id = $2 AND submission_id = $3`, ordinal+1, attachmentID, submissionID)
+		if err != nil {
+			return SubmissionDetail{}, err
+		}
+		if result.RowsAffected() != 1 {
+			return SubmissionDetail{}, ErrInvalidState
+		}
+	}
+	if _, err := transaction.Exec(ctx, `UPDATE submissions SET updated_at = NOW() WHERE id = $1`, submissionID); err != nil {
+		return SubmissionDetail{}, err
+	}
+	if err := audit(ctx, transaction, submissionID, "USER", authorID, "WEB_ATTACHMENTS_REORDERED", map[string]any{"attachmentCount": len(attachmentIDs)}); err != nil {
+		return SubmissionDetail{}, err
+	}
+	if err := transaction.Commit(ctx); err != nil {
+		return SubmissionDetail{}, err
+	}
+	return store.GetOwnedDetail(ctx, submissionID, authorID)
 }
 
 func (store *PostgresStore) RemoveAttachment(ctx context.Context, submissionID, authorID, attachmentID string) (string, error) {

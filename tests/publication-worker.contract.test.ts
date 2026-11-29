@@ -130,6 +130,21 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.repository.recordModerationMessage).toHaveBeenCalledWith(baselineSubmission.id, 'moderation-message-1');
   });
 
+  it('übernimmt die gespeicherte Postkartenreihenfolge in den Discord-Beitrag', async () => {
+    const attachments = [
+      { ...baselineSubmission.attachments[1]!, ordinal: 1 },
+      { ...baselineSubmission.attachments[0]!, ordinal: 2 }
+    ];
+    const harness = workerHarness(detailWith({ status: 'IN_REVIEW', moderationMessageId: null, attachments }));
+
+    await harness.dispatch(job('SEND_MODERATION_CARD'));
+
+    expect(harness.moderationMessages[0]!.files.map((file) => file.name)).toEqual([
+      'winterhimmel.avif',
+      'laterne-im-schnee.png'
+    ]);
+  });
+
   it('veröffentlicht eine angenommene Portal-Einsendung nur einmal und informiert per Discord-DM', async () => {
     const harness = workerHarness(detailWith({ origin: 'WEB_PORTAL', status: 'APPROVED', publicMessageId: null }));
 
