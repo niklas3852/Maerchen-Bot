@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Lavishly+Yours&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=WindSong:wght@400;500&display=swap');
 @import './design/tokens.css';
 
 * { box-sizing: border-box; }
@@ -15,6 +15,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .brand { position: relative; z-index: 1; display: inline-flex; width: 100%; container-type: inline-size; gap: 10px; align-items: center; color: inherit; text-decoration: none; }
 .logo-mark { width: 42px; flex: 0 0 42px; }.logo-mark svg { width: 100%; display: block; }.logo-mark__glass { fill: var(--paper); }.logo-mark__lid { fill: var(--orange-500); }.logo-mark__jam { fill: var(--berry-500); }.logo-mark__spoon { stroke: var(--berry-800); stroke-width: 2.4; stroke-linecap: round; }.logo-mark__spark { fill: var(--gold-100); }
 .brand__copy { min-width: 0; display: grid; gap: 5px; }.brand__favicon { width: 42px; height: 42px; flex: 0 0 42px; object-fit: contain; object-position: center; }.brand__name { font-family: 'Lavishly Yours', cursive; font-size: clamp(22px, 10.5cqi, 30px); font-style: normal; font-weight: 400; letter-spacing: -.035em; line-height: .86; white-space: nowrap; }.brand__season { color: rgba(255,249,238,.66); font-family: var(--display); font-size: 13px; font-weight: 400; letter-spacing: -.02em; line-height: 1.1; text-transform: none; }
+.brand__name { font-family: 'WindSong', cursive; font-weight: 500; letter-spacing: 0; }
 
 /* Landing */
 .landing-shell { min-height: 100vh; color: var(--paper); background: #173d36; }
