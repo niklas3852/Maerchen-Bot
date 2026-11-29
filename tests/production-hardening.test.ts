@@ -26,6 +26,7 @@ describe('production hardening contract', () => {
 
     expect(stages).toHaveLength(5);
     expect(stages.every((image) => image.includes('@sha256:'))).toBe(true);
+    expect(botDockerfile).toContain('node:26.13.1-bookworm-slim@sha256:');
     expect(botDockerfile).toContain('install -d --mode=0755 --owner=bot --group=bot /app/config');
     expect(botDockerfile).toContain(
       'COPY --from=build --chown=10001:10001 --chmod=0444 /app/config/message_config.json ./config/message_config.json'
