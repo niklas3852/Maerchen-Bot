@@ -5,6 +5,7 @@ import { createLogger } from './config/logger.js';
 import { messages } from './config/messages.js';
 import { Database } from './db/database.js';
 import { SubmissionRepository } from './db/repository.js';
+import { applyDiscordBotPresence } from './discord/presence.js';
 import { handleModerationButton } from './modules/moderation/interaction-handler.js';
 import { startHealthServer } from './services/health.js';
 
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
   await database.ping();
   const healthServer = await startHealthServer(config.healthPort, database, logger, () => client.isReady());
   client.once('ready', () => {
+    applyDiscordBotPresence(client.user);
     logger.info({ userId: client.user?.id }, 'discord bot connected');
   });
 

@@ -1,4 +1,4 @@
-import { ChannelType, Client, GatewayIntentBits, type MessageCreateOptions } from 'discord.js';
+import { ChannelType, Client, GatewayIntentBits, type MessageCreateOptions, type PresenceData } from 'discord.js';
 import { randomUUID } from 'node:crypto';
 
 import type pino from 'pino';
@@ -7,6 +7,7 @@ import type { AppConfig } from '../../config/env.js';
 import { formatMessage, messages } from '../../config/messages.js';
 import type { ClaimedJob, SubmissionRepository } from '../../db/repository.js';
 import { synchronizeDiscordBotIdentity } from '../../discord/identity.js';
+import { applyDiscordBotPresence } from '../../discord/presence.js';
 import { moderationMessage, publicMessage } from '../../discord/messages.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import { ObjectStorage } from '../../services/object-storage.js';
@@ -36,6 +37,7 @@ export interface PublicationDiscordClient {
     username?: string | null;
     setUsername?: (name: string) => Promise<unknown>;
     setAvatar?: (avatar: string) => Promise<unknown>;
+    setPresence?: (presence: PresenceData) => unknown;
   } | null;
   channels: { fetch(id: string): Promise<unknown> };
   users: {
@@ -79,6 +81,7 @@ export class PublicationWorker {
     if (!this.client.isReady()) {
       await new Promise<void>((resolve) => this.client.once('ready', () => resolve()));
     }
+    applyDiscordBotPresence(this.client.user);
     try {
       await synchronizeDiscordBotIdentity(this.client.user);
     } catch (error) {
