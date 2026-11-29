@@ -28,6 +28,7 @@ describe('immutable release pipeline contract', () => {
     expect(workflow).toContain('deployments: write');
     expect(workflow).toContain('packages: write');
     expect(workflow).toContain('persist-credentials: false');
+    expect(workflow).toContain('docker/login-action@dbcb813823bdd20940b903addbd779551569679f');
     expect(workflow).not.toContain('pull_request_target');
     expect(workflow).not.toMatch(/\bsecrets\./i);
     expect(actionReferences.every((reference) => /@[a-f0-9]{40}$/.test(reference))).toBe(true);
