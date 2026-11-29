@@ -266,8 +266,10 @@ function applyDetail(detail: SubmissionDetail): void {
   draftEmbedColor.value = detail.embedColor || defaultDiscordEmbedColor;
   uploads.value = [];
   draftVersion = 0;
-  savedDraftVersion = -1;
-  saveState.value = 'idle';
+  // Details originate from the server, so the freshly opened draft is already
+  // persisted before the person changes anything in this editor session.
+  savedDraftVersion = 0;
+  saveState.value = 'saved';
   // A technically complete draft is still not sent until the person actively reviews it in this editor session.
   reviewConfirmed.value = false;
   hydratingDraft = false;
@@ -376,10 +378,12 @@ async function handleFiles(event: Event): Promise<void> {
   for (const file of imageFiles) {
     const upload: UploadState = { id: `${file.name}-${file.lastModified}-${uploads.value.length}`, name: file.name, progress: 0, state: 'uploading' };
     const submissionID: string = selectedDetail.value!.id;
+    saveState.value = 'saving';
     uploads.value.push(upload);
     try {
       const attachment = await api.upload(submissionID, file, (progress) => { upload.progress = progress; });
-      if (selectedDetail.value?.id === submissionID) {
+      const isCurrentDraft = selectedDetail.value?.id === submissionID;
+      if (isCurrentDraft) {
         selectedDetail.value.attachments.push(attachment);
         selectedDetail.value.attachmentCount = selectedDetail.value.attachments.length;
         selectedDetail.value.updatedAt = new Date().toISOString();
@@ -388,10 +392,13 @@ async function handleFiles(event: Event): Promise<void> {
       // The upload is complete once the API confirms the attachment. Do not
       // keep the editor locked while its optional Discord preview refreshes.
       uploads.value = uploads.value.filter((candidate) => candidate !== upload);
-      void loadPreview(submissionID);
+      if (isCurrentDraft && !await saveDraft()) void loadPreview(submissionID);
     } catch (error) {
       upload.state = 'failed';
       upload.error = messageFor(error, `„${file.name}“ konnte nicht hochgeladen werden.`);
+      if (saveState.value === 'saving' && !saveInFlight && savedDraftVersion === draftVersion) {
+        saveState.value = 'saved';
+      }
     }
   }
 }
