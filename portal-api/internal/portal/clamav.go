@@ -59,11 +59,15 @@ func (scanner ClamAVScanner) Scan(ctx context.Context, body io.Reader) error {
 	if _, err := connection.Write([]byte{0, 0, 0, 0}); err != nil {
 		return fmt.Errorf("finish virus scan: %w", err)
 	}
-	response, err := bufio.NewReader(connection).ReadString('\n')
+	// zINSTREAM uses NUL-delimited commands and responses. Reading until a
+	// newline makes ClamAV close an otherwise valid scan response as an error,
+	// which rejects every upload despite a clean result.
+	response, err := bufio.NewReader(connection).ReadString('\x00')
 	if err != nil {
 		return fmt.Errorf("read virus scan: %w", err)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(response), "OK") {
+	response = strings.TrimSpace(strings.TrimSuffix(response, "\x00"))
+	if !strings.HasSuffix(response, "OK") {
 		return fmt.Errorf("attachment was rejected by the virus scanner")
 	}
 	return nil

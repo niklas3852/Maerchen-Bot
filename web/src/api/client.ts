@@ -82,6 +82,7 @@ export class PortalApi {
       payload.append('file', file);
       request.open('POST', `/api/submissions/${encodeURIComponent(submissionId)}/uploads`);
       request.withCredentials = true;
+      request.timeout = 45_000;
       request.setRequestHeader('X-CSRF-Token', this.csrfToken);
       request.upload.addEventListener('progress', (event) => {
         if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
@@ -89,12 +90,14 @@ export class PortalApi {
       request.addEventListener('load', () => {
         const body = parseBody(request.responseText);
         if (request.status >= 200 && request.status < 300) {
+          onProgress(100);
           resolve(body as Attachment);
           return;
         }
         reject(new ApiError(errorMessage(body, request.statusText), request.status, body));
       });
       request.addEventListener('error', () => reject(new ApiError('Die Verbindung zum Märchenland wurde unterbrochen.', 0)));
+      request.addEventListener('timeout', () => reject(new ApiError('Der Bild-Upload hat zu lange gedauert. Bitte versuche es erneut.', 408)));
       request.send(payload);
     });
   }

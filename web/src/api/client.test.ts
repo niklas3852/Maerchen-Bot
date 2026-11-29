@@ -3,6 +3,28 @@ import { PortalApi } from './client';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+class FakeUploadRequest {
+  static latest: FakeUploadRequest | undefined;
+  status = 201;
+  statusText = 'Created';
+  responseText = JSON.stringify({ id: 'attachment-1', originalName: 'laterne.png' });
+  withCredentials = false;
+  timeout = 0;
+  readonly headers = new Map<string, string>();
+  private readonly listeners = new Map<string, () => void>();
+  upload = {
+    addEventListener: vi.fn()
+  };
+
+  constructor() { FakeUploadRequest.latest = this; }
+  open = vi.fn();
+  setRequestHeader = vi.fn((name: string, value: string) => { this.headers.set(name, value); });
+  addEventListener = vi.fn((event: string, listener: () => void) => { this.listeners.set(event, listener); });
+  send = vi.fn(() => {
+    this.listeners.get('load')?.();
+  });
+}
+
 describe('PortalApi', () => {
   it('loads public branding without a session', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ faviconUrl: '/images/favicon.svg', discordBotAvatarUrl: '/images/discord-bot-avatar.jpg' }), { status: 200 }));
@@ -38,5 +60,19 @@ describe('PortalApi', () => {
 
     const options = fetchMock.mock.calls[0]?.[1] as RequestInit;
     expect(JSON.parse(String(options.body))).toMatchObject({ title: 'Winterlicht', embedColor: '#EB459E' });
+  });
+
+  it('finishes an image upload even when the browser has no final progress event', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeUploadRequest as unknown as typeof XMLHttpRequest);
+    const api = new PortalApi();
+    api.setCSRFToken('csrf-token');
+    const progress: number[] = [];
+
+    const attachment = await api.upload('draft-1', new File(['image'], 'laterne.png', { type: 'image/png' }), (value) => progress.push(value));
+
+    expect(attachment.id).toBe('attachment-1');
+    expect(progress).toEqual([100]);
+    expect(FakeUploadRequest.latest?.timeout).toBe(45_000);
+    expect(FakeUploadRequest.latest?.headers.get('X-CSRF-Token')).toBe('csrf-token');
   });
 });
