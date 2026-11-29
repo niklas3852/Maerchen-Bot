@@ -151,7 +151,7 @@ button, .button { box-shadow: none !important; }
 .upload-zone,
 .upload-zone:hover { border-color: var(--ink); }
 .text-input,
-.text-area { background: var(--color-white); }
+.text-area { background: var(--color-white); font-size: 14px; }
 .upload-zone:focus-within { border-color: var(--berry-500); box-shadow: 0 0 0 3px rgb(217 75 112 / 18%); }
 
 /* Die eingereichte Version verwendet dieselbe Discord-Darstellung wie der Entwurf – mittig und mit genügend Raum zum Lesen. */
