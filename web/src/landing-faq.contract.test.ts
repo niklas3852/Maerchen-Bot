@@ -11,7 +11,14 @@ describe('Landing-FAQ', () => {
     expect(faqSource).toContain('v-if="publicChannelUrl"');
     expect(faqSource).toContain(':href="publicChannelUrl"');
     expect(faqSource).toContain('target="_blank" rel="noreferrer"');
-    expect(faqSource).toContain('Announcements⁠🎄adventsspecial');
+    expect(faqSource).toContain('Announcements⁠🎄adventsspecial in Discord öffnen');
+  });
+
+  it('zeigt den aktualisierten Text zum Advents-Special, Einreichen und Datenschutz', () => {
+    expect(faqSource).toContain('alle Einsendungen unserer Samstagsenkel der gesamten Märcheninsel');
+    expect(faqSource).toContain('Klicke unten rechts auf');
+    expect(faqSource).toContain('Advents-Special 2026 der Marmeladenoma');
+    expect(faqSource).toContain('erst nach deinem bewussten Einsenden erhalten die Moderatoren eine Nachricht.');
   });
 
   it('bleibt zugänglich und verwendet die vollständige Breite für weich animierte Antworten', () => {
