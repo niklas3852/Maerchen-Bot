@@ -49,4 +49,11 @@ describe('production hardening contract', () => {
     expect(workflow).toContain('docker/Dockerfile');
     expect(workflow).toContain('portal-api/Dockerfile');
   });
+
+  it('keeps the documented one-time command compatible with the runtime entrypoint', () => {
+    const readme = repositoryFile('README.md');
+
+    expect(readme).toContain('docker compose --env-file config/.env run --rm bot dist/discord/clear-commands.js');
+    expect(readme).not.toContain('run --rm bot node dist/discord/clear-commands.js');
+  });
 });

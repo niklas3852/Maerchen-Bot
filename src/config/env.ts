@@ -69,12 +69,16 @@ function integer(value: string | undefined, fallback: number): number {
   return value === undefined ? fallback : Number(value);
 }
 
+function optionalValue(value: string | undefined): string | undefined {
+  return value?.trim() ? value : undefined;
+}
+
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = scalarSchema.parse({
     nodeEnv: source.NODE_ENV ?? 'development',
     logLevel: source.LOG_LEVEL ?? 'info',
     discordGuildId: source.DISCORD_GUILD_ID,
-    adminUserId: source.ADMIN_USER_ID,
+    adminUserId: optionalValue(source.ADMIN_USER_ID),
     moderationChannelId: source.MODERATION_CHANNEL_ID,
     publicChannelId: source.PUBLIC_CHANNEL_ID,
     moderatorRoleIds: csv(source.MODERATOR_ROLE_IDS ?? ''),

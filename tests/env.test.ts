@@ -28,9 +28,17 @@ describe('worker configuration', () => {
     expect(() => loadConfig(environment({ NODE_ENV: 'production' }))).toThrow(
       'Missing required production configuration: ADMIN_USER_ID'
     );
+    expect(() => loadConfig(environment({ NODE_ENV: 'production', ADMIN_USER_ID: '' }))).toThrow(
+      'Missing required production configuration: ADMIN_USER_ID'
+    );
     expect(() => loadConfig(environment({ NODE_ENV: 'production', ADMIN_USER_ID: 'not-a-discord-id' }))).toThrow();
 
     expect(loadConfig(environment({ NODE_ENV: 'production', ADMIN_USER_ID: '123456789' })).adminUserId).toBe('123456789');
+  });
+
+  it('treats a blank optional administrator ID as absent outside production', () => {
+    expect(loadConfig(environment({ ADMIN_USER_ID: '' })).adminUserId).toBeUndefined();
+    expect(loadConfig(environment({ ADMIN_USER_ID: '   ' })).adminUserId).toBeUndefined();
   });
 
   it('permits a KMS-free local S3-compatible store explicitly', () => {

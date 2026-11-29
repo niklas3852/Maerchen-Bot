@@ -48,7 +48,7 @@ Der Proxy ist kein allgemeiner Forwarded-Header-Dienst: Die Portal-API vertraut 
 Beim Wechsel von einer älteren Version müssen die bestehenden globalen Slash-Commands einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
 
 ~~~bash
-docker compose --env-file config/.env run --rm bot node dist/discord/clear-commands.js
+docker compose --env-file config/.env run --rm bot dist/discord/clear-commands.js
 ~~~
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Für Status-DMs muss Discord dem Bot erlauben, Direktnachrichten zu senden. Administrator-Rechte sind nicht nötig.
