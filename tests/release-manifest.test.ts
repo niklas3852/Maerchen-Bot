@@ -78,6 +78,9 @@ describe('immutable release manifest', () => {
       ...manifest,
       botImage: `ghcr.io/other-owner/maerchen-bot@${baseEnvironment.BOT_IMAGE_DIGEST}`
     }, { botImage: baseEnvironment.BOT_IMAGE })).toThrow();
+    expect(() => validateReleaseManifest({ ...manifest, schemaVersion: 2 })).toThrow(/unsupported schema version/);
+    expect(() => validateReleaseManifest({ ...manifest, schemaVersion: null })).toThrow(/unsupported schema version/);
+    expect(() => validateReleaseManifest({ ...manifest, schemaVersion: '1' })).toThrow(/unsupported schema version/);
   });
 
   it('validates the stored manifest through the same CLI mode used by the release workflow', () => {
