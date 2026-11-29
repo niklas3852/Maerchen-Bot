@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -32,6 +32,20 @@ function immutableImageReference(image, digest, name) {
   return `${normalizedImage}@${normalizedDigest}`;
 }
 
+function imageParts(reference, name) {
+  const normalizedReference = requireValue(reference, `${name} image reference`);
+  const separator = normalizedReference.lastIndexOf('@');
+
+  if (separator <= 0 || separator !== normalizedReference.indexOf('@')) {
+    throw new Error(`${name} image reference has an invalid format`);
+  }
+
+  return {
+    image: normalizedReference.slice(0, separator),
+    digest: normalizedReference.slice(separator + 1)
+  };
+}
+
 export function createReleaseManifest({ commit, createdAt, botImage, botDigest, portalImage, portalDigest }) {
   const normalizedCreatedAt = requireMatch(createdAt, isoTimestampPattern, 'release creation timestamp');
 
@@ -46,6 +60,37 @@ export function createReleaseManifest({ commit, createdAt, botImage, botDigest, 
     botImage: immutableImageReference(botImage, botDigest, 'bot'),
     portalImage: immutableImageReference(portalImage, portalDigest, 'portal')
   };
+}
+
+export function validateReleaseManifest(value, expectedImages = {}) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('release manifest must be an object');
+  }
+
+  const manifest = value;
+  const keys = Object.keys(manifest).sort();
+  const expectedKeys = ['botImage', 'commit', 'createdAt', 'portalImage', 'schemaVersion'];
+  if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
+    throw new Error('release manifest has an unexpected schema');
+  }
+
+  const bot = imageParts(manifest.botImage, 'bot');
+  const portal = imageParts(manifest.portalImage, 'portal');
+  if (expectedImages.botImage !== undefined && bot.image !== expectedImages.botImage) {
+    throw new Error('release manifest bot image does not match this repository');
+  }
+  if (expectedImages.portalImage !== undefined && portal.image !== expectedImages.portalImage) {
+    throw new Error('release manifest portal image does not match this repository');
+  }
+
+  return createReleaseManifest({
+    commit: manifest.commit,
+    createdAt: manifest.createdAt,
+    botImage: bot.image,
+    botDigest: bot.digest,
+    portalImage: portal.image,
+    portalDigest: portal.digest
+  });
 }
 
 export function createReleaseManifestFromEnvironment(environment = process.env) {
@@ -65,6 +110,28 @@ export function writeReleaseManifest(outputPath, manifest) {
 }
 
 function main() {
+  if (process.argv[2] === '--validate') {
+    if (!process.argv[3] || process.argv[4]) {
+      throw new Error('usage: create-release-manifest.mjs --validate <manifest-path>');
+    }
+
+    let value;
+    try {
+      value = JSON.parse(readFileSync(process.argv[3], 'utf8'));
+    } catch (error) {
+      throw new Error('could not read release manifest', { cause: error });
+    }
+    validateReleaseManifest(value, {
+      ...(process.env.BOT_IMAGE ? { botImage: process.env.BOT_IMAGE } : {}),
+      ...(process.env.PORTAL_IMAGE ? { portalImage: process.env.PORTAL_IMAGE } : {})
+    });
+    return;
+  }
+
+  if (process.argv[2]) {
+    throw new Error('usage: create-release-manifest.mjs');
+  }
+
   const manifest = createReleaseManifestFromEnvironment();
   writeReleaseManifest(process.env.RELEASE_MANIFEST_PATH ?? 'release-manifest.json', manifest);
 }

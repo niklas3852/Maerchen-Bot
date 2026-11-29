@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { validateReleaseManifest } from '../scripts/create-release-manifest.mjs';
 
 const scriptPath = resolve(process.cwd(), 'scripts/create-release-manifest.mjs');
 const temporaryDirectories: string[] = [];
@@ -63,5 +64,19 @@ describe('immutable release manifest', () => {
   it('rejects mutable image tags and malformed digests', () => {
     expect(() => runManifestGenerator({ BOT_IMAGE: 'ghcr.io/niklas3852/maerchen-bot:latest' })).toThrow();
     expect(() => runManifestGenerator({ PORTAL_IMAGE_DIGEST: 'sha256:not-a-digest' })).toThrow();
+  });
+
+  it('rejects a stored manifest that changes its repository image or schema', () => {
+    const manifest = runManifestGenerator();
+
+    expect(validateReleaseManifest(manifest, {
+      botImage: baseEnvironment.BOT_IMAGE,
+      portalImage: baseEnvironment.PORTAL_IMAGE
+    })).toEqual(manifest);
+    expect(() => validateReleaseManifest({ ...manifest, unexpected: true })).toThrow();
+    expect(() => validateReleaseManifest({
+      ...manifest,
+      botImage: `ghcr.io/other-owner/maerchen-bot@${baseEnvironment.BOT_IMAGE_DIGEST}`
+    }, { botImage: baseEnvironment.BOT_IMAGE })).toThrow();
   });
 });

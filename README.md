@@ -65,7 +65,7 @@ Die Pipeline akzeptiert ausschließlich erfolgreiche CI-Läufe aus diesem Reposi
 
 Phase 2 verändert den laufenden Server nicht. Sie erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen wahrheitsgemäß als `pending` markierten GitHub-Production-Deployment-Eintrag. Erst der in Phase 3 vorgesehene Server-Agent darf diese Digest-Referenzen ziehen und produktiv aktivieren. Dadurch kann das Veröffentlichen selbst keinen Live-Ausfall auslösen.
 
-Nach jeder Veröffentlichung entfernt die Pipeline ausschließlich ungetaggte GHCR-Versionen, die älter als 30 Tage sind. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden niemals durch diese Phase gelöscht. Eine zustandsbewusste Bereinigung alter Release-Digests folgt erst, wenn Phase 3 den aktiven und den Rollback-Stand auf dem Server protokolliert.
+Nach jeder Veröffentlichung protokolliert die Pipeline die Zahl getaggter und ungetaggter GHCR-Manifeste, löscht aber noch nichts. Ein Build-Index kann ungetaggte Plattform- oder Provenance-Manifeste referenzieren; ihre Löschung könnte selbst bei erhaltenem SHA-Tag einen späteren Pull beschädigen. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden durch Phase 2 niemals gelöscht. Eine zustandsbewusste Bereinigung folgt erst, wenn Phase 3 den aktiven und den Rollback-Stand auf dem Server protokolliert.
 
 ## Texte und Gestaltung
 

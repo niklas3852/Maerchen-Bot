@@ -13,6 +13,7 @@ on:
 # rather than cancelling a package publish half-way through.
 concurrency:
   group: immutable-release
+  queue: max
   cancel-in-progress: false
 
 permissions: {}
@@ -46,8 +47,28 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 1
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Reuse an existing immutable manifest before building
+        id: existing_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            mkdir -p published-manifest
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --dir published-manifest
+            node scripts/create-release-manifest.mjs --validate published-manifest/release-manifest.json
+            release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
+            {
+              echo "exists=true"
+              echo "release_url=$release_url"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.existing_release.outputs.exists != 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to the GitHub Container Registry
+        if: steps.existing_release.outputs.exists != 'true'
         uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
         with:
           registry: ghcr.io
@@ -55,6 +76,7 @@ jobs:
           password: ${{ github.token }}
       - name: Build and publish the bot image
         id: bot
+        if: steps.existing_release.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -67,6 +89,7 @@ jobs:
             org.opencontainers.image.licenses=MIT
       - name: Build and publish the portal image
         id: portal
+        if: steps.existing_release.outputs.exists != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -78,35 +101,30 @@ jobs:
             org.opencontainers.image.revision=${{ env.RELEASE_SHA }}
             org.opencontainers.image.licenses=MIT
       - name: Create immutable release manifest
+        if: steps.existing_release.outputs.exists != 'true'
         env:
           BOT_IMAGE_DIGEST: ${{ steps.bot.outputs.digest }}
           PORTAL_IMAGE_DIGEST: ${{ steps.portal.outputs.digest }}
           RELEASE_MANIFEST_PATH: release-manifest.json
         run: node scripts/create-release-manifest.mjs
-      - name: Publish the release manifest without replacing an existing release
+      - name: Publish the immutable release manifest
         id: release_manifest
+        if: steps.existing_release.outputs.exists != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            mkdir -p published-manifest
-            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern release-manifest.json --dir published-manifest
-            cmp --silent release-manifest.json published-manifest/release-manifest.json
-            echo "Existing immutable manifest matches this release exactly."
-          else
-            gh release create "$RELEASE_TAG" release-manifest.json \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$RELEASE_SHA" \
-              --title "Immutable release $RELEASE_SHA" \
-              --notes "Images and the release manifest were published after the protected main CI gate. This release is pending the Phase 3 pull-based production agent; no server has been changed by this workflow."
-          fi
+          gh release create "$RELEASE_TAG" release-manifest.json \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$RELEASE_SHA" \
+            --title "Immutable release $RELEASE_SHA" \
+            --notes "Images and the release manifest were published after the protected main CI gate. This release is pending the Phase 3 pull-based production agent; no server has been changed by this workflow."
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
           echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
       - name: Record the pending production deployment
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_URL: ${{ steps.release_manifest.outputs.release_url }}
+          RELEASE_URL: ${{ steps.existing_release.outputs.release_url || steps.release_manifest.outputs.release_url }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE' > deployment-request.json
@@ -138,34 +156,26 @@ jobs:
           NODE
           gh api --method POST "repos/${GITHUB_REPOSITORY}/deployments/${deployment_id}/statuses" --input deployment-status.json >/dev/null
 
-  prune-orphaned-package-versions:
-    name: retain immutable release images
+  audit-image-retention:
+    name: audit immutable release image retention
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
-      packages: write
+      packages: read
     steps:
-      - name: Delete only untagged package versions older than 30 days
+      # A build index can reference untagged platform and provenance manifests.
+      # Until Phase 3 records the active and rollback digests, deletion would be
+      # unsafe. Report candidates now; perform state-aware cleanup later.
+      - name: Report untagged package versions without deleting them
         env:
           GH_TOKEN: ${{ github.token }}
           GH_OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          cutoff_epoch="$(date --utc --date='30 days ago' +%s)"
           for package in maerchen-bot maerchen-portal; do
-            mapfile -t stale_versions < <(
-              gh api --paginate --slurp "/users/${GH_OWNER}/packages/container/${package}/versions?per_page=100" \
-                | jq -r --argjson cutoff "$cutoff_epoch" '
-                    .[]
-                    | .[]
-                    | select((.metadata.container.tags // []) | length == 0)
-                    | select((.created_at | fromdateiso8601) < $cutoff)
-                    | .id
-                  '
-            )
-            for version_id in "${stale_versions[@]}"; do
-              gh api --method DELETE "/users/${GH_OWNER}/packages/container/${package}/versions/${version_id}"
-            done
+            versions="$(gh api --paginate --slurp "/users/${GH_OWNER}/packages/container/${package}/versions?per_page=100")"
+            total="$(printf '%s' "$versions" | jq '[.[] | .[]] | length')"
+            untagged="$(printf '%s' "$versions" | jq '[.[] | .[] | select((.metadata.container.tags // []) | length == 0)] | length')"
+            echo "::notice title=GHCR retention audit::$package has $total versions, including $untagged untagged manifests. No version was deleted."
           done
