@@ -165,6 +165,24 @@ func TestLoginStartStoresStateAndRedirectsToDiscord(t *testing.T) {
 	}
 }
 
+func TestPublicConfigExposesThePublicChannelURL(t *testing.T) {
+	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/public-config", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("public config status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var config map[string]string
+	if err := json.Unmarshal(response.Body.Bytes(), &config); err != nil {
+		t.Fatalf("decode public config: %v", err)
+	}
+	if config["publicChannelUrl"] != "https://discord.com/channels/guild/public" {
+		t.Fatalf("public channel URL = %q", config["publicChannelUrl"])
+	}
+}
+
 func TestAPIBindsSessionAndCSRFToEveryWrite(t *testing.T) {
 	store := seededStore()
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})

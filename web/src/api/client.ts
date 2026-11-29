@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 type MeResponse = { user: PortalUser; csrfToken: string; expiresAt: string };
-export type PublicPortalConfig = { faviconUrl?: string; discordBotAvatarUrl?: string };
+export type PublicPortalConfig = { faviconUrl?: string; discordBotAvatarUrl?: string; publicChannelUrl?: string };
 type ListResponse = { items: Submission[] };
 type SubmitResponse = { submission: Submission; alreadySubmitted: boolean };
 type UploadProgress = (progress: number) => void;

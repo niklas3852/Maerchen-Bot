@@ -1,0 +1,26 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const sourceRoot = existsSync(resolve(process.cwd(), 'src/App.vue')) ? 'src' : 'web/src';
+const faqSource = readFileSync(resolve(process.cwd(), sourceRoot, 'components/LandingFaq.vue'), 'utf8');
+const styleSource = readFileSync(resolve(process.cwd(), sourceRoot, 'styles.css'), 'utf8');
+
+describe('Landing-FAQ', () => {
+  it('bindet den konfigurierten öffentlichen Discord-Channel als sicheren Link ein', () => {
+    expect(faqSource).toContain('v-if="publicChannelUrl"');
+    expect(faqSource).toContain(':href="publicChannelUrl"');
+    expect(faqSource).toContain('target="_blank" rel="noreferrer"');
+    expect(faqSource).toContain('Announcements⁠🎄adventsspecial');
+  });
+
+  it('bleibt zugänglich und verwendet die vollständige Breite für weich animierte Antworten', () => {
+    expect(faqSource).toContain(':aria-expanded="openIndex === 0"');
+    expect(faqSource).toContain('aria-controls="faq-answer-special"');
+    expect(styleSource).toContain('grid-template-rows: 0fr');
+    expect(styleSource).toContain('grid-template-rows: 1fr');
+    expect(styleSource).toContain('width: min(100%, 860px)');
+    expect(styleSource).toContain('max-width: none');
+    expect(styleSource).toContain('prefers-reduced-motion: reduce');
+  });
+});

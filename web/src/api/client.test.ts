@@ -27,13 +27,14 @@ class FakeUploadRequest {
 
 describe('PortalApi', () => {
   it('loads public branding without a session', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ faviconUrl: '/images/favicon.svg', discordBotAvatarUrl: '/images/discord-bot-avatar.jpg' }), { status: 200 }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ faviconUrl: '/images/favicon.svg', discordBotAvatarUrl: '/images/discord-bot-avatar.jpg', publicChannelUrl: 'https://discord.com/channels/guild/public' }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const config = await new PortalApi().publicConfig();
 
     expect(config.faviconUrl).toBe('/images/favicon.svg');
     expect(config.discordBotAvatarUrl).toBe('/images/discord-bot-avatar.jpg');
+    expect(config.publicChannelUrl).toBe('https://discord.com/channels/guild/public');
     expect(fetchMock).toHaveBeenCalledWith('/api/public-config', expect.objectContaining({ credentials: 'same-origin' }));
   });
 

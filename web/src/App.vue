@@ -17,6 +17,7 @@ import {
 } from './api/contracts';
 import LogoMark from './components/LogoMark.vue';
 import DiscordPreview from './components/DiscordPreview.vue';
+import LandingFaq from './components/LandingFaq.vue';
 import StatusBadge from './components/StatusBadge.vue';
 import { defaultDiscordEmbedColor, discordEmbedColors } from './discord-preview';
 import { parsePortalRoute, pathForFilter, pathForSubmission } from './portal-routes';
@@ -45,6 +46,7 @@ const reviewConfirmed = ref(false);
 const faviconUrl = ref<string>();
 const faviconLoadFailed = ref(false);
 const discordBotAvatarUrl = ref<string>();
+const publicChannelUrl = ref<string>();
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let hydratingDraft = false;
@@ -121,6 +123,7 @@ async function loadBranding(): Promise<void> {
     faviconUrl.value = config.faviconUrl || undefined;
     faviconLoadFailed.value = false;
     discordBotAvatarUrl.value = config.discordBotAvatarUrl || undefined;
+    publicChannelUrl.value = config.publicChannelUrl || undefined;
     setBrowserFavicon(faviconUrl.value);
   } catch {
     // The built-in mark remains available when the portal is temporarily unreachable.
@@ -485,7 +488,7 @@ function messageFor(error: unknown, fallback: string): string { return error ins
   <div v-if="loading" class="loading-screen" role="status" aria-live="polite"><LogoMark compact /><span>Dein Märchenland wird geöffnet …</span></div>
 
   <main v-else-if="screen === 'landing'" class="landing-shell">
-    <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div><div class="landing-hero__content page-enter"><h1 id="landing-title"><span>Deine Einsendung.</span><em>Unsere Märcheninsel</em></h1><section class="landing-faq" aria-label="Häufige Fragen"><details><summary>Was ist das Advents-Special der Marmeladenoma?</summary><p>Seit 2020 sammeln wir im Advent die lieben Einsendungen unserer Samstagsenkel und halten sie im <strong>Announcements⁠🎄adventsspecial</strong> für alle fest. Deine Idee darf dabei genauso individuell sein wie du: ein Märchen, eine Kurzgeschichte, eine persönliche Erinnerung oder etwas ganz anderes, das du gern teilen möchtest. Hauptsache, es bringt ein bisschen Freude in die Adventszeit. ✨</p></details><details><summary>Wie kann ich selbst einen Beitrag veröffentlichen?</summary><p>Ganz einfach: Klicke auf <strong>„Einsendung einreichen“</strong>, melde dich mit deinem Discord-Konto an und erstelle einen neuen Entwurf. Dort kannst du deiner Idee einen Titel geben, deinen Text schreiben und bei Bedarf Bilder hinzufügen. Wenn alles passt, prüfst du deine Einsendung noch einmal und sendest sie anschließend an das Team. Wir schauen liebevoll darüber – und nach der Freigabe findet dein Beitrag seinen Platz im Advents-Special. 🎄</p></details><details><summary>Wie speichert ihr meine Daten?</summary><p>Damit dein Entwurf auch morgen noch auf dich wartet, speichern wir nur das Nötigste: deine Discord-ID und deinen angezeigten Namen zur Zuordnung sowie deine Einsendung mit Titel, Text, Bildern und Bearbeitungsstand. Stell es dir wie zwei verschlossene Schränke vor: Die Angaben zu deiner Einsendung liegen in einer geschützten Datenbank; Bilder liegen getrennt davon in einem privaten Dateispeicher. Andere Community-Mitglieder können deine Entwürfe nicht sehen – erst nach deinem bewussten Einsenden erhält das Team sie zur Prüfung. Ein Bild wird nur veröffentlicht, wenn dein Beitrag freigegeben wurde. 🗝️</p><p>Für die Anmeldung bekommen dein Browser und der Server einen kurzen, signierten Zugangsausweis (ein Cookie). Er ist nicht über JavaScript auslesbar und wird beim Abmelden gelöscht. Dein Discord-Passwort und dein Discord-Zugriffstoken speichern wir nicht. Hochgeladene Bilder werden vor der Moderation geprüft. Kurz gesagt: so wenig Daten wie möglich, getrennt aufbewahrt und nur dort zugänglich, wo sie für dein Adventsabenteuer gebraucht werden. ✨</p></details></section></div><button class="landing-submit-button" type="button" @click="login('/submissions')">Einsendung einreichen <span aria-hidden="true">→</span></button></section>
+    <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div><div class="landing-hero__content page-enter"><h1 id="landing-title"><span>Deine Einsendung.</span><em>Unsere Märcheninsel</em></h1><LandingFaq :public-channel-url="publicChannelUrl" /></div><button class="landing-submit-button" type="button" @click="login('/submissions')">Einsendung einreichen <span aria-hidden="true">→</span></button></section>
     <p v-if="feedback" class="page-feedback page-feedback--landing" role="alert">{{ feedback }}</p>
   </main>
 

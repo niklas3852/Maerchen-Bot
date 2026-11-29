@@ -107,6 +107,7 @@ func (server *Server) publicConfig(writer http.ResponseWriter, request *http.Req
 	writeJSON(writer, http.StatusOK, map[string]string{
 		"faviconUrl":          server.config.FaviconPath,
 		"discordBotAvatarUrl": server.config.DiscordBotAvatarPath,
+		"publicChannelUrl":    fmt.Sprintf("https://discord.com/channels/%s/%s", server.config.DiscordGuildID, server.config.PublicChannelID),
 	})
 }
 
