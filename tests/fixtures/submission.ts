@@ -8,7 +8,7 @@ export const baselineSubmission: SubmissionDetail = {
   authorTag: 'Winterfeder',
   origin: 'WEB_PORTAL',
   title: 'Die kleine Laterne im Schnee',
-  embedColor: '#5865F2',
+  embedColor: '#B52F52',
   status: 'IN_REVIEW',
   draftStage: 'COMPLETE',
   reviewVersion: 3,

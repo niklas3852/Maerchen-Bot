@@ -12,6 +12,8 @@ import { createReviewButtonId } from '../utils/interaction-id.js';
 const textChunkLength = 900;
 const visibleTextChunks = 4;
 const publicEmbedColors = new Set([
+  '#B52F52', '#2F6FA3', '#D4A72C', '#286B52', '#7A3E63', '#C86F3C',
+  // Preserve the colours of existing published submissions and old browser tabs.
   '#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245',
   '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'
 ]);
@@ -60,7 +62,7 @@ function addReadableTextFields(embed: EmbedBuilder, value: string, maximumChunks
 
 function publicEmbedColor(value: string): string {
   const color = value.trim().toUpperCase();
-  return publicEmbedColors.has(color) ? color : '#5865F2';
+  return publicEmbedColors.has(color) ? color : '#B52F52';
 }
 
 export function submissionText(submission: SubmissionDetail): string {

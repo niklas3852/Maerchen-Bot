@@ -35,7 +35,7 @@ describe('Discord-Ausgabe-Vertrag', () => {
 
     expect(message.allowedMentions).toEqual({ parse: [] });
     expect(embed).toMatchObject({
-      color: 0x5865f2,
+      color: 0xb52f52,
       title: '🎄 Die kleine Laterne im Schnee',
       author: { name: '✨ Einsendung von Winterfeder' },
       description: 'Unter dem Apfelbaum stand eine kleine Laterne und wartete auf den ersten Schnee.\n\nAls die Flocken kamen, leuchtete sie den Spatzen den Weg nach Hause.',

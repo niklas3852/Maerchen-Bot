@@ -386,7 +386,7 @@ func TestPublishedDetailProvidesThePublicDiscordURL(t *testing.T) {
 
 func TestPreviewUsesThePublicEmbedDataAndOwnedAttachmentURLs(t *testing.T) {
 	store := seededStore()
-	store.detail.EmbedColor = "#EB459E"
+	store.detail.EmbedColor = "#B52F52"
 	store.detail.Attachments = []Attachment{{ID: "attachment-1", OriginalName: "winter.png", SafeName: "winter.png", Mime: "image/png", SizeBytes: 12}}
 	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
 	response := httptest.NewRecorder()
@@ -396,7 +396,7 @@ func TestPreviewUsesThePublicEmbedDataAndOwnedAttachmentURLs(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("preview response = %d, want 200: %s", response.Code, response.Body.String())
 	}
-	for _, expected := range []string{"\"embedColor\":\"#EB459E\"", "\"createdAt\"", "\"previewUrl\":\"/api/submissions/submission-1/uploads/attachment-1\""} {
+	for _, expected := range []string{"\"embedColor\":\"#B52F52\"", "\"createdAt\"", "\"previewUrl\":\"/api/submissions/submission-1/uploads/attachment-1\""} {
 		if !strings.Contains(response.Body.String(), expected) {
 			t.Fatalf("preview did not contain %q: %s", expected, response.Body.String())
 		}
@@ -452,11 +452,11 @@ func TestDraftUpdateAcceptsOnlyPredefinedEmbedColors(t *testing.T) {
 
 	valid := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1")
 	valid.Header.Set("X-CSRF-Token", "csrf-value")
-	valid.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","parts":[],"embedColor":"#eb459e"}`))
-	valid.ContentLength = int64(len(`{"title":"Winterpost","parts":[],"embedColor":"#eb459e"}`))
+	valid.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","parts":[],"embedColor":"#b52f52"}`))
+	valid.ContentLength = int64(len(`{"title":"Winterpost","parts":[],"embedColor":"#b52f52"}`))
 	validResponse := httptest.NewRecorder()
 	server.ServeHTTP(validResponse, valid)
-	if validResponse.Code != http.StatusOK || store.lastUpdate.EmbedColor != "#EB459E" {
+	if validResponse.Code != http.StatusOK || store.lastUpdate.EmbedColor != "#B52F52" {
 		t.Fatalf("valid color was not normalized and saved: status=%d input=%#v", validResponse.Code, store.lastUpdate)
 	}
 }

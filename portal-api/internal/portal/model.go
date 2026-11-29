@@ -5,19 +5,28 @@ import (
 	"time"
 )
 
-const DefaultEmbedColor = "#5865F2"
+const DefaultEmbedColor = "#B52F52"
 
 var allowedEmbedColors = map[string]struct{}{
-	"#5865F2": {}, // Blurple
-	"#57F287": {}, // Green
-	"#FEE75C": {}, // Yellow
-	"#EB459E": {}, // Fuchsia
-	"#ED4245": {}, // Red
-	"#00B0F4": {}, // Sky
-	"#9B59B6": {}, // Purple
-	"#1ABC9C": {}, // Teal
-	"#E67E22": {}, // Orange
-	"#2F3136": {}, // Graphite
+	"#B52F52": {}, // Marmeladenrot
+	"#2F6FA3": {}, // Winterblau
+	"#D4A72C": {}, // Kerzengold
+	"#286B52": {}, // Tannengrün
+	"#7A3E63": {}, // Pflaumenbeere
+	"#C86F3C": {}, // Mandarinenorange
+
+	// Keep past drafts and published contributions unchanged when they are read,
+	// edited, or re-published after the seasonal palette refresh.
+	"#5865F2": {},
+	"#57F287": {},
+	"#FEE75C": {},
+	"#EB459E": {},
+	"#ED4245": {},
+	"#00B0F4": {},
+	"#9B59B6": {},
+	"#1ABC9C": {},
+	"#E67E22": {},
+	"#2F3136": {},
 }
 
 func NormalizeEmbedColor(value string) (string, bool) {

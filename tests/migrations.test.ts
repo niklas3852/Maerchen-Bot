@@ -36,4 +36,13 @@ describe('database migrations', () => {
     expect(embedColor?.sql).toContain("ADD COLUMN embed_color TEXT NOT NULL DEFAULT '#5865F2'");
     expect(embedColor?.sql).toContain("'#EB459E'");
   });
+
+  it('refreshes the selectable embed colours without changing existing submissions', () => {
+    const christmasColors = migrations.find((candidate) => candidate.id === '009_christmas_embed_colors');
+
+    expect(christmasColors?.sql).toContain("SET DEFAULT '#B52F52'");
+    expect(christmasColors?.sql).toContain("'#2F6FA3'");
+    expect(christmasColors?.sql).toContain("'#D4A72C'");
+    expect(christmasColors?.sql).toContain("'#5865F2'");
+  });
 });

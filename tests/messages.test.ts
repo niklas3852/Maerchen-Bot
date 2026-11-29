@@ -13,7 +13,7 @@ const submission: SubmissionDetail = {
   authorTag: 'Marmeladenoma',
   origin: 'WEB_PORTAL',
   title: 'Ein Wintermärchen',
-  embedColor: '#5865F2',
+  embedColor: '#B52F52',
   status: 'IN_REVIEW',
   draftStage: 'COMPLETE',
   reviewVersion: 1,
@@ -58,10 +58,16 @@ describe('Discord message presentation', () => {
   });
 
   it('uses the selected colour and direct description for a public embed', () => {
-    const embed = publicMessage({ ...submission, embedColor: '#EB459E' }).embeds![0]!.toJSON();
+    const embed = publicMessage({ ...submission, embedColor: '#2F6FA3' }).embeds![0]!.toJSON();
 
-    expect(embed.color).toBe(0xeb459e);
+    expect(embed.color).toBe(0x2f6fa3);
     expect(embed.description).toHaveLength(4_096);
     expect(embed.fields).toBeUndefined();
+  });
+
+  it('keeps the selected colour on contributions created before the palette refresh', () => {
+    const embed = publicMessage({ ...submission, embedColor: '#5865F2' }).embeds![0]!.toJSON();
+
+    expect(embed.color).toBe(0x5865f2);
   });
 });

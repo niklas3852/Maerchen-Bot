@@ -3,16 +3,12 @@ export const discordBot = {
 } as const;
 
 export const discordEmbedColors = [
-  { value: '#5865F2', label: 'Blau' },
-  { value: '#57F287', label: 'Grün' },
-  { value: '#FEE75C', label: 'Gelb' },
-  { value: '#EB459E', label: 'Pink' },
-  { value: '#ED4245', label: 'Rot' },
-  { value: '#00B0F4', label: 'Hellblau' },
-  { value: '#9B59B6', label: 'Lila' },
-  { value: '#1ABC9C', label: 'Türkis' },
-  { value: '#E67E22', label: 'Orange' },
-  { value: '#2F3136', label: 'Dunkelgrau' }
+  { value: '#B52F52', label: 'Marmeladenrot' },
+  { value: '#2F6FA3', label: 'Winterblau' },
+  { value: '#D4A72C', label: 'Kerzengold' },
+  { value: '#286B52', label: 'Tannengrün' },
+  { value: '#7A3E63', label: 'Pflaumenbeere' },
+  { value: '#C86F3C', label: 'Mandarinenorange' }
 ] as const;
 
 export const defaultDiscordEmbedColor = discordEmbedColors[0].value;

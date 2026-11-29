@@ -96,5 +96,13 @@ export const migrations: Migration[] = [
       "ALTER TABLE submissions ADD COLUMN embed_color TEXT NOT NULL DEFAULT '#5865F2';",
       "ALTER TABLE submissions ADD CONSTRAINT submissions_embed_color_check CHECK (embed_color IN ('#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245', '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'));"
     ].join('\n')
+  },
+  {
+    id: '009_christmas_embed_colors',
+    sql: [
+      "ALTER TABLE submissions ALTER COLUMN embed_color SET DEFAULT '#B52F52';",
+      'ALTER TABLE submissions DROP CONSTRAINT submissions_embed_color_check;',
+      "ALTER TABLE submissions ADD CONSTRAINT submissions_embed_color_check CHECK (embed_color IN ('#B52F52', '#2F6FA3', '#D4A72C', '#286B52', '#7A3E63', '#C86F3C', '#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245', '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'));"
+    ].join('\n')
   }
 ];

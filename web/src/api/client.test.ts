@@ -57,10 +57,10 @@ describe('PortalApi', () => {
     const api = new PortalApi();
     api.setCSRFToken('csrf-token');
 
-    await api.updateDraft('draft-1', 'Winterlicht', ['Es war einmal …'], '#EB459E');
+    await api.updateDraft('draft-1', 'Winterlicht', ['Es war einmal …'], '#2F6FA3');
 
     const options = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(JSON.parse(String(options.body))).toMatchObject({ title: 'Winterlicht', embedColor: '#EB459E' });
+    expect(JSON.parse(String(options.body))).toMatchObject({ title: 'Winterlicht', embedColor: '#2F6FA3' });
   });
 
   it('finishes an image upload even when the browser has no final progress event', async () => {
