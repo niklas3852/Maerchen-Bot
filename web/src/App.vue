@@ -340,9 +340,10 @@ function removeTextPart(index: number): void {
 
 async function loadPreview(id: string): Promise<void> {
   try {
-    serverPreview.value = await api.preview(id);
+    const preview = await api.preview(id);
+    if (selectedDetail.value?.id === id) serverPreview.value = preview;
   } catch {
-    serverPreview.value = null;
+    if (selectedDetail.value?.id === id) serverPreview.value = null;
   }
 }
 
@@ -374,21 +375,23 @@ async function handleFiles(event: Event): Promise<void> {
   reviewConfirmed.value = false;
   for (const file of imageFiles) {
     const upload: UploadState = { id: `${file.name}-${file.lastModified}-${uploads.value.length}`, name: file.name, progress: 0, state: 'uploading' };
+    const submissionID: string = selectedDetail.value!.id;
     uploads.value.push(upload);
     try {
-      const attachment = await api.upload(selectedDetail.value.id, file, (progress) => { upload.progress = progress; });
-      selectedDetail.value.attachments.push(attachment);
-      selectedDetail.value.attachmentCount = selectedDetail.value.attachments.length;
-      selectedDetail.value.updatedAt = new Date().toISOString();
-      upsertSummary(selectedDetail.value);
-      await loadPreview(selectedDetail.value.id);
+      const attachment = await api.upload(submissionID, file, (progress) => { upload.progress = progress; });
+      if (selectedDetail.value?.id === submissionID) {
+        selectedDetail.value.attachments.push(attachment);
+        selectedDetail.value.attachmentCount = selectedDetail.value.attachments.length;
+        selectedDetail.value.updatedAt = new Date().toISOString();
+        upsertSummary(selectedDetail.value);
+      }
+      // The upload is complete once the API confirms the attachment. Do not
+      // keep the editor locked while its optional Discord preview refreshes.
+      uploads.value = uploads.value.filter((candidate) => candidate !== upload);
+      void loadPreview(submissionID);
     } catch (error) {
       upload.state = 'failed';
       upload.error = messageFor(error, `„${file.name}“ konnte nicht hochgeladen werden.`);
-    } finally {
-      if (upload.state === 'uploading') {
-        uploads.value = uploads.value.filter((candidate) => candidate !== upload);
-      }
     }
   }
 }
