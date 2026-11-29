@@ -27,6 +27,7 @@ type fakeStore struct {
 	detail           SubmissionDetail
 	asset            UploadedAsset
 	healthErr        error
+	submitErr        error
 	consumeErr       error
 	oauthAttempt     OAuthAttempt
 	sessionCreates   int
@@ -76,6 +77,9 @@ func (store *fakeStore) RemoveAttachment(context.Context, string, string, string
 }
 func (store *fakeStore) CancelDraft(context.Context, string, string) error { return nil }
 func (store *fakeStore) SubmitDraft(context.Context, string, string) (Submission, bool, error) {
+	if store.submitErr != nil {
+		return Submission{}, false, store.submitErr
+	}
 	return store.detail.Submission, false, nil
 }
 
@@ -245,6 +249,22 @@ func TestSubmitRequiresAnIdempotencyKey(t *testing.T) {
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("expected an idempotency-key rejection, got %d", response.Code)
+	}
+}
+
+func TestSubmitExplainsWhenAnExistingAttachmentIsNoLongerSupported(t *testing.T) {
+	store := seededStore()
+	store.submitErr = ErrUnsupportedAttachment
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	request := authenticatedRequest(server, http.MethodPost, "/api/submissions/submission-1/submit")
+	request.Header.Set("X-CSRF-Token", "csrf-value")
+	request.Header.Set("Idempotency-Key", "idempotency-key-1234")
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "nicht unterstützte Datei") {
+		t.Fatalf("unsupported attachment response = %d %s", response.Code, response.Body.String())
 	}
 }
 
@@ -480,6 +500,16 @@ func TestUploadRejectsFalseExtensionsOversizedFilesAndScannerRejections(t *testi
 		server.ServeHTTP(response, makeRequest(server, "sieht-aus-wie-ein-bild.png", []byte("not an image")))
 		if response.Code != http.StatusUnsupportedMediaType || scanner.calls != 0 || len(blobs.body) != 0 {
 			t.Fatalf("invalid file reached the upload pipeline: status=%d scans=%d stored=%d", response.Code, scanner.calls, len(blobs.body))
+		}
+	})
+
+	t.Run("PDF", func(t *testing.T) {
+		blobs, scanner := &fakeBlobStore{}, &fakeScanner{}
+		server := testServer(seededStore(), blobs, scanner)
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, makeRequest(server, "winter.pdf", []byte("%PDF-1.7")))
+		if response.Code != http.StatusUnsupportedMediaType || scanner.calls != 0 || len(blobs.body) != 0 {
+			t.Fatalf("PDF reached the upload pipeline: status=%d scans=%d stored=%d", response.Code, scanner.calls, len(blobs.body))
 		}
 	})
 

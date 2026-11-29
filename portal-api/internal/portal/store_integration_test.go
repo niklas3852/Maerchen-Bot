@@ -2,6 +2,7 @@ package portal
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -50,11 +51,18 @@ func TestPostgresStorePortalLifecycle(t *testing.T) {
 		t.Fatalf("attachment removal failed: key=%q err=%v", removedKey, err)
 	}
 	secondAsset := UploadedAsset{
-		ID: "f145d647-8406-4134-a9dd-3452b0753a8a", StorageKey: "integration/second.pdf", OriginalName: "second.pdf",
-		SafeName: "second.pdf", Mime: "application/pdf", SizeBytes: 16, SHA256: "b",
+		ID: "f145d647-8406-4134-a9dd-3452b0753a8a", StorageKey: "integration/second.gif", OriginalName: "second.gif",
+		SafeName: "second.gif", Mime: "image/gif", SizeBytes: 16, SHA256: "b",
 	}
 	if _, err := store.AttachUploaded(ctx, first.ID, user.ID, secondAsset, time.Now().Add(time.Hour), 10); err != nil {
 		t.Fatal(err)
+	}
+	unsupportedAsset := UploadedAsset{
+		ID: "9b89b1d2-8f4d-4d6f-9f25-5b8b13ae7d04", StorageKey: "integration/unsupported.pdf", OriginalName: "unsupported.pdf",
+		SafeName: "unsupported.pdf", Mime: "application/pdf", SizeBytes: 16, SHA256: "c",
+	}
+	if _, err := store.AttachUploaded(ctx, first.ID, user.ID, unsupportedAsset, time.Now().Add(time.Hour), 10); !errors.Is(err, ErrUnsupportedAttachment) {
+		t.Fatalf("PDF attachment = %v, want ErrUnsupportedAttachment", err)
 	}
 	submitted, alreadySubmitted, err := store.SubmitDraft(ctx, first.ID, user.ID)
 	if err != nil || alreadySubmitted || submitted.Status != StatusInReview {

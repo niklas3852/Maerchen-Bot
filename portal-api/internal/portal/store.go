@@ -14,9 +14,10 @@ import (
 )
 
 var (
-	ErrNotFound     = errors.New("portal resource not found")
-	ErrInvalidState = errors.New("portal resource is not editable")
-	ErrExpired      = errors.New("portal token has expired")
+	ErrNotFound              = errors.New("portal resource not found")
+	ErrInvalidState          = errors.New("portal resource is not editable")
+	ErrUnsupportedAttachment = errors.New("portal attachment is not an allowed image")
+	ErrExpired               = errors.New("portal token has expired")
 )
 
 type Store interface {
@@ -332,6 +333,9 @@ func (store *PostgresStore) UpdateDraft(ctx context.Context, submissionID, autho
 }
 
 func (store *PostgresStore) AttachUploaded(ctx context.Context, submissionID, authorID string, asset UploadedAsset, expiresAt time.Time, maximumFiles int) (Attachment, error) {
+	if !IsAllowedImageMime(asset.Mime) {
+		return Attachment{}, ErrUnsupportedAttachment
+	}
 	transaction, err := store.pool.Begin(ctx)
 	if err != nil {
 		return Attachment{}, err
@@ -494,6 +498,16 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	}
 	if submission.Title == nil || strings.TrimSpace(*submission.Title) == "" || (submission.TextPartCount+submission.AttachmentCount) == 0 {
 		return Submission{}, false, ErrInvalidState
+	}
+	var unsupportedAttachmentCount int
+	if err := transaction.QueryRow(ctx, `
+		SELECT COUNT(*) FROM attachments
+		WHERE submission_id = $1 AND detected_mime NOT IN ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+	`, submissionID).Scan(&unsupportedAttachmentCount); err != nil {
+		return Submission{}, false, err
+	}
+	if unsupportedAttachmentCount > 0 {
+		return Submission{}, false, ErrUnsupportedAttachment
 	}
 	submission, err = scanSubmission(transaction.QueryRow(ctx, `
 		UPDATE submissions SET status = 'IN_REVIEW', draft_stage = 'COMPLETE', review_version = review_version + 1, updated_at = NOW()

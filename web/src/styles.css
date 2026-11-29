@@ -43,3 +43,5 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 @media (max-width: 760px) { .landing-hero { min-height: 100svh; padding: 68px 18px 54px; }.landing-faq { margin-top: 42px; }.landing-faq summary { min-height: 58px; font-size: 14px; }.landing-faq p { margin-bottom: 18px; font-size: 13px; } }
 @media (max-width: 760px) { .landing-submit-button { right: 18px; bottom: 18px; min-height: 46px; padding: 0 15px; font-size: 12px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto!important; animation-duration: .01ms!important; animation-iteration-count: 1!important; transition-duration: .01ms!important; } }
+
+.upload-zone--disabled { cursor: wait; opacity: .68; }

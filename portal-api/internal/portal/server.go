@@ -411,7 +411,7 @@ func (server *Server) upload(writer http.ResponseWriter, request *http.Request, 
 	}
 	mime, err := DetectMime(header[:count])
 	if err != nil {
-		writeError(writer, http.StatusUnsupportedMediaType, "Erlaubt sind Bilder und PDFs.")
+		writeError(writer, http.StatusUnsupportedMediaType, "Erlaubt sind ausschließlich Bilder im Format JPEG, PNG, WebP oder GIF.")
 		return
 	}
 	if _, err := temporary.Seek(0, io.SeekStart); err != nil {
@@ -567,6 +567,8 @@ func storeError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusNotFound, "Ressource nicht gefunden.")
 	case errors.Is(err, ErrInvalidState):
 		writeError(writer, http.StatusConflict, "Dieser Entwurf kann gerade nicht verändert werden.")
+	case errors.Is(err, ErrUnsupportedAttachment):
+		writeError(writer, http.StatusUnprocessableEntity, "Dieser Entwurf enthält eine nicht unterstützte Datei. Entferne sie bitte und lade stattdessen ein Bild hoch.")
 	default:
 		internalError(writer, err)
 	}

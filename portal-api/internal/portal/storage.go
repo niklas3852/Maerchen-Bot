@@ -69,12 +69,16 @@ func (storage *S3BlobStore) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
-var allowedMimeTypes = map[string]struct{}{
-	"image/jpeg":      {},
-	"image/png":       {},
-	"image/webp":      {},
-	"image/gif":       {},
-	"application/pdf": {},
+var allowedImageMimeTypes = map[string]struct{}{
+	"image/jpeg": {},
+	"image/png":  {},
+	"image/webp": {},
+	"image/gif":  {},
+}
+
+func IsAllowedImageMime(value string) bool {
+	_, allowed := allowedImageMimeTypes[value]
+	return allowed
 }
 
 func DetectMime(body []byte) (string, error) {
@@ -87,8 +91,6 @@ func DetectMime(body []byte) (string, error) {
 		return "image/gif", nil
 	case len(body) >= 12 && bytes.Equal(body[:4], []byte("RIFF")) && bytes.Equal(body[8:12], []byte("WEBP")):
 		return "image/webp", nil
-	case len(body) >= 5 && bytes.Equal(body[:5], []byte("%PDF-")):
-		return "application/pdf", nil
 	default:
 		return "", fmt.Errorf("file format is not allowed")
 	}
