@@ -73,6 +73,9 @@ export function validateReleaseManifest(value, expectedImages = {}) {
   if (keys.length !== expectedKeys.length || keys.some((key, index) => key !== expectedKeys[index])) {
     throw new Error('release manifest has an unexpected schema');
   }
+  if (manifest.schemaVersion !== 1) {
+    throw new Error('release manifest has an unsupported schema version');
+  }
 
   const bot = imageParts(manifest.botImage, 'bot');
   const portal = imageParts(manifest.portalImage, 'portal');
