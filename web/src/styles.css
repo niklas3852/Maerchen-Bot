@@ -81,7 +81,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .hub-list { border-top: 0; }
 .hub-list--empty { border-bottom: 0; }
 .list-header { align-items: center; min-height: 46px; padding: 0 16px 11px; border-bottom: 1px solid var(--line-strong); color: var(--ink-soft); font-size: 11px; font-weight: 650; letter-spacing: 0; text-transform: none; }
-.hub-list { --submission-table-rule: 1px solid rgb(23 23 20 / 24%); }
+.hub-list { --submission-table-columns: minmax(0,1fr) 160px 160px 20px; --submission-table-rule: 1px solid rgb(23 23 20 / 24%); }
 .hub-list:not(.hub-list--empty), .hub-list:not(.hub-list--empty) .list-header { border-bottom: var(--submission-table-rule); }
 .welcome--overview { margin-bottom: clamp(24px, 3vw, 36px); }
 .welcome-info { width: min(100%, 520px); margin: 0 auto clamp(32px, 4vw, 48px); }
@@ -90,8 +90,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visib
 .welcome-info .welcome-info__closing { margin-top: 18px; color: var(--berry-700); font-weight: 800; }
 .list-header > span { min-width: 0; line-height: 1.2; }
 .list-header > span:first-child { color: var(--ink); font-size: 13px; font-weight: 800; }
-.list-header > span:nth-child(2), .list-header > span:nth-child(3) { padding-left: 14px; border-left: 1px solid var(--line); }
 .list-header > span:nth-child(3) { white-space: nowrap; }
+.list-header, .submission-row { grid-template-columns: var(--submission-table-columns); }
+.list-header + .submission-row { border-top: 0; }
 /* Die neue Einsendung setzt einen klaren, ruhigen Akzent im hellen Arbeitsbereich. */
 .welcome > .button--primary { color: var(--snow); background: var(--pine-700); }
 .welcome > .button--primary:hover:not(:disabled) { background: var(--pine-900); }
