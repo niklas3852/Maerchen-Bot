@@ -1,21 +1,44 @@
-name: CI
+name: CI quality gate
 
 on:
-  push:
   pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
 
+# A new PR commit supersedes an older validation run. Main runs are never
+# cancelled: later release phases may build on this invariant.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# This workflow intentionally has no production secrets and no write scopes.
 permissions:
   contents: read
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    name: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # All actions are pinned to immutable commit SHAs, never mutable tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.13.1
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: portal-api/go.mod
+          cache: false
       - run: npm ci
       - run: npm --prefix web ci
       - run: npm run check
@@ -23,21 +46,80 @@ jobs:
       - run: npm --prefix web test
       - run: npm run build
       - run: npm --prefix web run build
+      - run: go test ./...
+        working-directory: portal-api
+      - name: Audit Node dependencies
+        run: |
+          npm audit --audit-level=high
+          npm --prefix web audit --audit-level=high
+      - name: Render Compose with non-secret test values
+        env:
+          ADMIN_USER_ID: "123456789"
+          CADDY_DOMAIN: ci.example.test
+          DISCORD_APPLICATION_ID: "123456789"
+          DISCORD_GUILD_ID: "123456789"
+          MODERATION_CHANNEL_ID: "123456789"
+          MODERATOR_ROLE_IDS: "123456789"
+          PORTAL_DISCORD_REDIRECT_URI: https://ci.example.test/auth/discord/callback
+          PUBLIC_CHANNEL_ID: "123456789"
+          S3_BUCKET: ci-submissions
+          S3_ENDPOINT: https://object.example.test
+          S3_REGION: eu-central-1
+        run: |
+          mkdir -p secrets
+          touch secrets/database_url secrets/discord_token secrets/interaction_signing_secret
+          touch secrets/discord_oauth_client_secret secrets/portal_session_signing_secret
+          touch secrets/s3_access_key_id secrets/s3_secret_access_key secrets/postgres_password
+          docker compose config -q
 
   container:
-    runs-on: ubuntu-latest
+    name: container (${{ matrix.name }})
+    runs-on: ubuntu-24.04
     needs: quality
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        dockerfile:
-          - docker/Dockerfile
-          - portal-api/Dockerfile
+        include:
+          - name: bot
+            dockerfile: docker/Dockerfile
+            image: maerchen-bot-ci
+          - name: portal
+            dockerfile: portal-api/Dockerfile
+            image: maerchen-portal-ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          load: true
           push: false
+          tags: ${{ matrix.image }}:${{ github.sha }}
+      - name: Verify bot runtime permissions
+        if: matrix.name == 'bot'
+        run: sh scripts/verify-bot-runtime-permissions.sh "${{ matrix.image }}:${{ github.sha }}"
+      - name: Generate image SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ matrix.image }}:${{ github.sha }}
+          format: spdx-json
+          artifact-name: sbom-${{ matrix.name }}-${{ github.sha }}
+          upload-artifact: ${{ github.event_name == 'push' }}
+          upload-artifact-retention: 7
+          upload-release-assets: false
+          dependency-snapshot: false
+          syft-version: v1.57.2
+      - name: Scan image for high and critical vulnerabilities
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ matrix.image }}:${{ github.sha }}
+          fail-build: true
+          severity-cutoff: high
+          only-fixed: false
+          cache-db: false
+          output-format: table
+          grype-version: v0.122.1
