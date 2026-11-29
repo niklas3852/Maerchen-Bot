@@ -24,4 +24,9 @@ describe('Portal-Übersichtstexte', () => {
     expect(appSource).toContain('Deine Einsendung kann dabei genauso individuell wie du selbst sein');
     expect(appSource).toContain('Viel Spaß beim Einsenden! 🎄');
   });
+
+  it('verweist im Footer sicher auf das vollständige Repository', () => {
+    expect(appSource).toContain('Solltest du technisches Interesse haben oder ein eigenes Advents-Special für deinen Server planen, findest du das vollständige Repository');
+    expect(appSource).toContain('<a href="https://github.com/niklas3852/Maerchen-Bot" target="_blank" rel="noreferrer">hier</a>.');
+  });
 });
