@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { matchesFilter, presentationFor, timelineFor, validationErrors, type Submission, type SubmissionDetail } from './contracts';
 
 const draft: Submission = {
-  id: 'draft-1', reference: 'M-2026-TEST', authorTag: 'Mila', origin: 'WEB_PORTAL', title: 'Winterlicht',
+  id: 'draft-1', reference: 'M-2026-TEST', authorTag: 'Mila', origin: 'WEB_PORTAL', title: 'Winterlicht', embedColor: '#5865F2',
   status: 'DRAFT', draftStage: 'COMPLETE', createdAt: '2026-11-28T10:00:00Z', updatedAt: '2026-11-28T11:00:00Z',
   textPartCount: 1, attachmentCount: 0
 };

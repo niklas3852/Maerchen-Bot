@@ -59,21 +59,25 @@ func TestLoadConfigRejectsInvalidPortalRateLimits(t *testing.T) {
 	}
 }
 
-func TestLoadConfigReadsAnOptionalHTTPFaviconURL(t *testing.T) {
+func TestLoadConfigReadsLocalPortalImagePaths(t *testing.T) {
 	config, err := LoadConfig(testEnvironment(map[string]string{
-		"PORTAL_FAVICON_URL": "https://cdn.example.test/brand/favicon.png",
+		"PORTAL_FAVICON_PATH":            "/images/brand/favicon.png",
+		"PORTAL_DISCORD_BOT_AVATAR_PATH": "/images/bots/marmelade.jpg",
 	}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.FaviconURL != "https://cdn.example.test/brand/favicon.png" {
-		t.Fatalf("unexpected favicon URL: %q", config.FaviconURL)
+	if config.FaviconPath != "/images/brand/favicon.png" {
+		t.Fatalf("unexpected favicon path: %q", config.FaviconPath)
+	}
+	if config.DiscordBotAvatarPath != "/images/bots/marmelade.jpg" {
+		t.Fatalf("unexpected Discord bot avatar path: %q", config.DiscordBotAvatarPath)
 	}
 }
 
-func TestLoadConfigRejectsUnsafeFaviconURLs(t *testing.T) {
-	for _, value := range []string{"/favicon.svg", "javascript:alert(1)", "ftp://example.test/favicon.ico"} {
-		_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_FAVICON_URL": value}))
+func TestLoadConfigRejectsUnsafePortalImagePaths(t *testing.T) {
+	for _, value := range []string{"/favicon.svg", "https://cdn.example.test/favicon.png", "/images/../favicon.svg", "/images/favicon.svg?cache=1"} {
+		_, err := LoadConfig(testEnvironment(map[string]string{"PORTAL_FAVICON_PATH": value}))
 		if err == nil {
 			t.Fatalf("expected %q to be rejected", value)
 		}

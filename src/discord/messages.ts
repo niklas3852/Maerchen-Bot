@@ -11,6 +11,10 @@ import { createReviewButtonId } from '../utils/interaction-id.js';
 
 const textChunkLength = 900;
 const visibleTextChunks = 4;
+const publicEmbedColors = new Set([
+  '#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245',
+  '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'
+]);
 
 function clamp(value: string, limit: number): string {
   if (value.length <= limit) {
@@ -52,6 +56,11 @@ function addReadableTextFields(embed: EmbedBuilder, value: string, maximumChunks
       value: messages.content.submission.truncatedDescription
     });
   }
+}
+
+function publicEmbedColor(value: string): string {
+  const color = value.trim().toUpperCase();
+  return publicEmbedColors.has(color) ? color : '#5865F2';
 }
 
 export function submissionText(submission: SubmissionDetail): string {
@@ -169,21 +178,15 @@ export function moderationDecisionEmbed(
 }
 
 export function publicMessage(submission: SubmissionDetail): MessageCreateOptions {
-  const title = clamp(submission.title ?? messages.content.submission.publicFallbackTitle, 240);
+  const title = clamp(submission.title ?? messages.content.submission.publicFallbackTitle, 256);
   const body = submissionText(submission);
   const embed = new EmbedBuilder()
-    .setColor(embedColor(messages.colors.green))
+    .setColor(embedColor(publicEmbedColor(submission.embedColor)))
     .setTitle(formatMessage(messages.content.public.title, { title }))
     .setAuthor({ name: formatMessage(messages.content.public.author, { author: clamp(submission.authorTag, 120) }) })
-    .setDescription(messages.content.public.description)
+    .setDescription(clamp(body || messages.content.submission.attachmentsOnly, 4_096))
     .setFooter({ text: formatMessage(messages.content.public.footer, { reference: submission.reference }) })
     .setTimestamp(submission.createdAt);
-
-  if (body) {
-    addReadableTextFields(embed, body);
-  } else {
-    embed.addFields({ name: messages.content.submission.attachmentsField, value: messages.content.submission.attachmentsOnly });
-  }
 
   return {
     embeds: [embed],

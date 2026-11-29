@@ -19,6 +19,7 @@ import (
 
 type BlobStore interface {
 	Put(ctx context.Context, key string, body io.Reader, contentType string) error
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
 }
 
@@ -61,6 +62,14 @@ func (storage *S3BlobStore) Put(ctx context.Context, key string, body io.Reader,
 		return fmt.Errorf("store attachment: %w", err)
 	}
 	return nil
+}
+
+func (storage *S3BlobStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	response, err := storage.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(storage.bucket), Key: aws.String(key)})
+	if err != nil {
+		return nil, fmt.Errorf("open attachment: %w", err)
+	}
+	return response.Body, nil
 }
 
 func (storage *S3BlobStore) Delete(ctx context.Context, key string) error {

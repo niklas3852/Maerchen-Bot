@@ -17,6 +17,7 @@ import {
 } from './api/contracts';
 import LogoMark from './components/LogoMark.vue';
 import StatusBadge from './components/StatusBadge.vue';
+import { defaultDiscordEmbedColor, discordBot, discordEmbedColors, discordTimestamp, isDiscordImage } from './discord-preview';
 import { parsePortalRoute, pathForFilter, pathForSubmission } from './portal-routes';
 import { imageUploadAccept, imageUploadDescription, isSupportedImageUpload } from './upload-policy';
 
@@ -36,12 +37,14 @@ const selectedDetail = ref<SubmissionDetail | null>(null);
 const serverPreview = ref<SubmissionPreview | null>(null);
 const draftTitle = ref('');
 const draftParts = ref<string[]>(['']);
+const draftEmbedColor = ref<string>(defaultDiscordEmbedColor);
 const saveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle');
 const uploads = ref<UploadState[]>([]);
 const reviewConfirmed = ref(false);
-const confirmDialog = ref<HTMLDialogElement | null>(null);
 const faviconUrl = ref<string>();
 const faviconLoadFailed = ref(false);
+const discordBotAvatarUrl = ref<string>();
+const discordBotAvatarLoadFailed = ref(false);
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let hydratingDraft = false;
@@ -78,6 +81,10 @@ const canReview = computed(() => editable.value && draftErrors.value.length === 
 const totalCharacters = computed(() => draftParts.value.reduce((total, part) => total + [...part].length, 0));
 const timeline = computed(() => selectedDetail.value ? timelineFor(selectedDetail.value) : []);
 const hasCustomFavicon = computed(() => Boolean(faviconUrl.value) && !faviconLoadFailed.value);
+const hasDiscordBotAvatar = computed(() => Boolean(discordBotAvatarUrl.value) && !discordBotAvatarLoadFailed.value);
+const previewAttachments = computed(() => serverPreview.value?.attachments ?? []);
+const previewImages = computed(() => previewAttachments.value.filter((attachment) => isDiscordImage(attachment.mime) && Boolean(attachment.previewUrl)));
+const previewFiles = computed(() => previewAttachments.value.filter((attachment) => !isDiscordImage(attachment.mime) && Boolean(attachment.previewUrl)));
 
 onMounted(() => {
   window.addEventListener('popstate', handleHistoryNavigation);
@@ -88,7 +95,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('popstate', handleHistoryNavigation);
 });
 
-watch([draftTitle, draftParts], () => {
+watch([draftTitle, draftParts, draftEmbedColor], () => {
   if (hydratingDraft || !editable.value || !selectedDetail.value) return;
   draftVersion += 1;
   reviewConfirmed.value = false;
@@ -117,6 +124,8 @@ async function loadBranding(): Promise<void> {
     const config = await api.publicConfig();
     faviconUrl.value = config.faviconUrl || undefined;
     faviconLoadFailed.value = false;
+    discordBotAvatarUrl.value = config.discordBotAvatarUrl || undefined;
+    discordBotAvatarLoadFailed.value = false;
     setBrowserFavicon(faviconUrl.value);
   } catch {
     // The built-in mark remains available when the portal is temporarily unreachable.
@@ -128,12 +137,24 @@ function resetFavicon(): void {
   setBrowserFavicon();
 }
 
+function resetDiscordBotAvatar(): void {
+  discordBotAvatarLoadFailed.value = true;
+}
+
 function setBrowserFavicon(url?: string): void {
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (!icon) return;
-  icon.href = url || '/favicon.svg';
+  icon.href = url || '/images/favicon.svg';
   if (url) icon.removeAttribute('type');
   else icon.type = 'image/svg+xml';
+}
+
+function discordEmbedStyle(color: string): Record<string, string> {
+  return { '--discord-embed-color': color };
+}
+
+function discordSwatchStyle(color: string): Record<string, string> {
+  return { '--discord-embed-color': color };
 }
 
 async function refreshSubmissions(): Promise<void> {
@@ -242,6 +263,7 @@ function applyDetail(detail: SubmissionDetail): void {
   hydratingDraft = true;
   draftTitle.value = detail.title ?? '';
   draftParts.value = detail.parts.length ? detail.parts.map((part) => part.content) : [''];
+  draftEmbedColor.value = detail.embedColor || defaultDiscordEmbedColor;
   uploads.value = [];
   draftVersion = 0;
   savedDraftVersion = -1;
@@ -279,10 +301,11 @@ async function saveDraft(): Promise<boolean> {
     const version = draftVersion;
     const title = draftTitle.value;
     const parts = [...draftParts.value];
+    const embedColor = draftEmbedColor.value;
     saveState.value = 'saving';
     saveInFlight = (async () => {
       try {
-        const saved = await api.updateDraft(detail.id, title, parts);
+        const saved = await api.updateDraft(detail.id, title, parts, embedColor);
         if (selectedDetail.value?.id === detail.id) {
           selectedDetail.value = { ...saved, auditEvents: saved.auditEvents ?? [] };
           upsertSummary(saved);
@@ -393,20 +416,18 @@ async function reviewDraft(): Promise<void> {
   if (saved) reviewConfirmed.value = true;
 }
 
-function openConfirmDialog(): void {
-  if (hasPendingUploads.value) {
-    feedback.value = 'Bitte warte, bis alle Bilder hochgeladen wurden.';
-    return;
-  }
-  confirmDialog.value?.showModal();
+async function confirmAndSubmitDraft(): Promise<void> {
+  const confirmed = window.confirm(
+    'Wirklich an das Team senden?\n\nDanach ist diese Version geschützt und erscheint wie bisher zur Moderation im Discord-Channel.'
+  );
+  if (!confirmed) return;
+  await submitDraft();
 }
-function closeConfirmDialog(): void { confirmDialog.value?.close(); }
 
 async function submitDraft(): Promise<void> {
   const detail = selectedDetail.value;
   if (!detail || !reviewConfirmed.value) return;
   if (hasPendingUploads.value) {
-    closeConfirmDialog();
     feedback.value = 'Bitte warte, bis alle Bilder hochgeladen wurden.';
     return;
   }
@@ -415,7 +436,6 @@ async function submitDraft(): Promise<void> {
   try {
     if (!await saveDraft()) return;
     const result = await api.submit(detail.id, newIdempotencyKey());
-    closeConfirmDialog();
     const refreshed = await api.getSubmission(result.submission.id);
     applyDetail(refreshed);
     activeFilter.value = filterForSubmission(refreshed);
@@ -425,7 +445,6 @@ async function submitDraft(): Promise<void> {
       ? 'Diese Einsendung war bereits unterwegs. Hier ist der aktuelle Status.'
       : 'Deine Einsendung ist jetzt beim Team. Du bekommst zusätzlich eine Empfangsbestätigung per Discord-DM.';
   } catch (error) {
-    closeConfirmDialog();
     if (error instanceof ApiError && error.status === 409) {
       await openSubmission(detail.id, 'replace');
       feedback.value = 'Diese Einsendung wurde bereits verarbeitet. Hier ist der aktuelle Status.';
@@ -468,126 +487,31 @@ function messageFor(error: unknown, fallback: string): string { return error ins
   <div v-if="loading" class="loading-screen" role="status" aria-live="polite"><LogoMark compact /><span>Dein Märchenland wird geöffnet …</span></div>
 
   <main v-else-if="screen === 'landing'" class="landing-shell">
-    <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div><div class="landing-hero__content page-enter"><h1 id="landing-title"><span>Deine Einsendung.</span><em>Unsere Märcheninsel</em></h1><section class="landing-faq" aria-label="Häufige Fragen"><details><summary>Testfrage 1</summary><p>Antwort 1</p></details><details><summary>Testfrage 2</summary><p>Antwort 2</p></details></section></div><button class="landing-submit-button" type="button" @click="login('/submissions')">Einsendung einreichen <span aria-hidden="true">→</span></button></section>
+    <section class="landing-hero" aria-labelledby="landing-title"><div class="landing-hero__stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div><div class="landing-hero__content page-enter"><h1 id="landing-title"><span>Deine Einsendung.</span><em>Unsere Märcheninsel</em></h1><section class="landing-faq" aria-label="Häufige Fragen"><details><summary>Was ist das Advents-Special der Marmeladenoma?</summary><p>Seit 2020 sammeln wir im Advent die lieben Einsendungen unserer Samstagsenkel und halten sie im <strong>Announcements⁠🎄adventsspecial</strong> für alle fest. Deine Idee darf dabei genauso individuell sein wie du: ein Märchen, eine Kurzgeschichte, eine persönliche Erinnerung oder etwas ganz anderes, das du gern teilen möchtest. Hauptsache, es bringt ein bisschen Freude in die Adventszeit. ✨</p></details><details><summary>Wie kann ich selbst einen Beitrag veröffentlichen?</summary><p>Ganz einfach: Klicke auf <strong>„Einsendung einreichen“</strong>, melde dich mit deinem Discord-Konto an und erstelle einen neuen Entwurf. Dort kannst du deiner Idee einen Titel geben, deinen Text schreiben und bei Bedarf Bilder hinzufügen. Wenn alles passt, prüfst du deine Einsendung noch einmal und sendest sie anschließend an das Team. Wir schauen liebevoll darüber – und nach der Freigabe findet dein Beitrag seinen Platz im Advents-Special. 🎄</p></details><details><summary>Wie speichert ihr meine Daten?</summary><p>Damit dein Entwurf auch morgen noch auf dich wartet, speichern wir nur das Nötigste: deine Discord-ID und deinen angezeigten Namen zur Zuordnung sowie deine Einsendung mit Titel, Text, Bildern und Bearbeitungsstand. Stell es dir wie zwei verschlossene Schränke vor: Die Angaben zu deiner Einsendung liegen in einer geschützten Datenbank; Bilder liegen getrennt davon in einem privaten Dateispeicher. Andere Community-Mitglieder können deine Entwürfe nicht sehen – erst nach deinem bewussten Einsenden erhält das Team sie zur Prüfung. Ein Bild wird nur veröffentlicht, wenn dein Beitrag freigegeben wurde. 🗝️</p><p>Für die Anmeldung bekommen dein Browser und der Server einen kurzen, signierten Zugangsausweis (ein Cookie). Er ist nicht über JavaScript auslesbar und wird beim Abmelden gelöscht. Dein Discord-Passwort und dein Discord-Zugriffstoken speichern wir nicht. Hochgeladene Bilder werden vor der Moderation geprüft. Kurz gesagt: so wenig Daten wie möglich, getrennt aufbewahrt und nur dort zugänglich, wo sie für dein Adventsabenteuer gebraucht werden. ✨</p></details></section></div><button class="landing-submit-button" type="button" @click="login('/submissions')">Einsendung einreichen <span aria-hidden="true">→</span></button></section>
     <p v-if="feedback" class="page-feedback page-feedback--landing" role="alert">{{ feedback }}</p>
   </main>
 
   <div v-else class="portal-shell">
-    <aside class="sidebar" aria-label="Deine Einsendungen"><a class="brand" href="/" aria-label="Marmeladenoma Märchenland – Übersicht" @click.prevent="backToHub"><img v-if="hasCustomFavicon" class="brand__favicon" :src="faviconUrl" alt="" @error="resetFavicon" /><LogoMark v-else /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents-Märchenland</span></span></a><div class="sidebar__label">Dein Märchenland</div><nav class="side-nav"><button v-for="filter in filters" :key="filter.key" class="side-nav__item" :class="{ 'side-nav__item--active': screen === 'hub' && activeFilter === filter.key }" type="button" :aria-current="screen === 'hub' && activeFilter === filter.key ? 'page' : undefined" @click="setFilter(filter.key)"><span>{{ filter.label }}</span><span class="side-nav__count">{{ filterCount(filter.key) }}</span></button></nav><div class="sidebar__footer"><p>Dieses Advents-Special wurde für den Marmeladenoma-Discord-Server entwickelt. Wenn etwas nicht wie erwartet klappt, erreichst du Niklas unter <a href="mailto:niklas-ulbrich@web.de">niklas-ulbrich@web.de</a> oder auf Discord: niklas4871.</p></div></aside>
+    <div class="portal-stars" aria-hidden="true"><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span><span>✦</span><span>·</span><span>✧</span></div>
+    <aside class="sidebar" aria-label="Deine Einsendungen"><a class="brand" href="/" aria-label="Marmeladenoma Märchenland – Übersicht" @click.prevent="backToHub"><img v-if="hasCustomFavicon" class="brand__favicon" :src="faviconUrl" alt="" @error="resetFavicon" /><LogoMark v-else /><span class="brand__copy"><span class="brand__name">Marmeladenoma</span><span class="brand__season">Advents Märchenland</span></span></a><div class="sidebar__label">Deine Einsendungen</div><nav class="side-nav"><button v-for="filter in filters" :key="filter.key" class="side-nav__item" :class="{ 'side-nav__item--active': screen === 'hub' && activeFilter === filter.key }" type="button" :aria-current="screen === 'hub' && activeFilter === filter.key ? 'page' : undefined" @click="setFilter(filter.key)"><span>{{ filter.label }}</span><span class="side-nav__count">{{ filterCount(filter.key) }}</span></button></nav><div class="sidebar__footer"><p>Dieses Advents-Special wurde für den Marmeladenoma-Discord-Server entwickelt. Wenn etwas nicht wie erwartet klappt, erreichst du Niklas unter <a href="mailto:niklas-ulbrich@web.de">niklas-ulbrich@web.de</a> oder auf Discord: niklas4871.</p></div></aside>
     <main class="main-content"><header class="topbar"><button v-if="screen !== 'hub'" class="back-button" type="button" @click="backToHub"><span aria-hidden="true">←</span> Übersicht</button><div v-else class="crumbs"><span>Mein Bereich</span><i aria-hidden="true">/</i><strong>{{ activeFilterContent.label }}</strong></div><div v-if="user" class="account"><div class="profile"><img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="''" referrerpolicy="no-referrer" /><span v-else class="profile__avatar">{{ user.tag.slice(0, 1) }}</span><span class="profile__name">{{ user.tag }}</span></div><button class="logout-button" type="button" :disabled="busy" @click="logout">Abmelden</button></div></header>
       <div class="content-wrap"><p v-if="feedback" class="page-feedback" :class="{ 'page-feedback--success': feedback.startsWith('Deine Einsendung') }" role="status">{{ feedback }}</p>
-        <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title"><div class="welcome"><div><h1 id="hub-title">Hallo, {{ user?.tag }}.</h1><p class="welcome__copy">{{ activeFilterContent.copy }}</p></div><button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button></div><div class="hub-list" role="list" aria-label="Deine Einsendungen"><div v-if="filteredSubmissions.length" class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }} · {{ presentationFor(submission).nextAction }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für Ideen.</h2><p>In diesem Status hast du derzeit keine Einsendungen</p></div></div></section>
-        <section v-else-if="screen === 'editor' && selectedDetail" class="editor-layout page-enter" aria-labelledby="editor-title">
+
+        <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title"><div class="welcome"><div><h1 id="hub-title">{{ activeFilter === 'all' ? `Hallo, ${user?.tag}.` : activeFilterContent.label }}</h1><p class="welcome__copy">{{ activeFilterContent.copy }}</p></div><button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button></div><div class="hub-list" :class="{ 'hub-list--empty': filteredSubmissions.length === 0 }" role="list" aria-label="Deine Einsendungen"><div v-if="filteredSubmissions.length" class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }} · {{ presentationFor(submission).nextAction }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für deine Ideen.</h2><p>In diesem Status hast du derzeit keine Einsendungen</p></div></div></section>
+        <section v-else-if="screen === 'editor' && selectedDetail" class="editor-layout page-enter" aria-label="Entwurf bearbeiten">
           <div class="editor-main">
-            <div class="editor-heading">
-              <div>
-                <p class="eyebrow">{{ selectedDetail.reference }}</p>
-                <h1 id="editor-title">Dein Entwurf</h1>
-              </div>
-            </div>
-            <p class="editor-intro">Du kannst jederzeit zurückkommen. Gespeicherte Änderungen bleiben nur bei dir, bis du sie bewusst einreichst.</p>
-            <p class="save-state" :class="'save-state--' + saveState" aria-live="polite">
-              <span aria-hidden="true">{{ saveState === 'saving' ? '◌' : saveState === 'saved' ? '✓' : saveState === 'error' ? '!' : '•' }}</span>
-              {{ saveState === 'saving' ? 'Speichert …' : saveState === 'saved' ? 'Gespeichert' : saveState === 'error' ? 'Speichern fehlgeschlagen' : 'Noch nicht gespeichert' }}
-            </p>
-
-            <label class="field-label" for="draft-title">Titel <span>max. 180 Zeichen</span></label>
-            <input id="draft-title" v-model="draftTitle" class="text-input" maxlength="180" autocomplete="off" placeholder="Gib deiner Einsendung einen Titel" :disabled="busy" />
-
-            <div class="parts-heading">
-              <label class="field-label" for="draft-part-0">Deine Textteile</label>
-              <button class="inline-action" type="button" :disabled="busy" @click="addTextPart">+ Textteil</button>
-            </div>
-            <div class="text-parts">
-              <div v-for="(_, index) in draftParts" :key="index" class="text-part">
-                <div class="text-part__label">
-                  <span>Teil {{ index + 1 }}</span>
-                  <button v-if="draftParts.length > 1" type="button" :disabled="busy" @click="removeTextPart(index)">Entfernen</button>
-                </div>
-                <textarea :id="'draft-part-' + index" v-model="draftParts[index]" class="text-area" maxlength="4000" :rows="index === 0 ? 7 : 4" :placeholder="index === 0 ? 'Schreib einfach los – du kannst jederzeit weitermachen.' : 'Nächster Abschnitt'" :disabled="busy" />
-              </div>
-            </div>
-            <p class="character-count" :class="{ 'character-count--warn': totalCharacters > 11_000 }">{{ totalCharacters.toLocaleString('de-DE') }} / 12.000 Zeichen</p>
-
-            <label class="upload-zone" :class="{ 'upload-zone--disabled': busy || hasPendingUploads }" for="files">
-              <span class="upload-zone__icon" aria-hidden="true">↥</span>
-              <span>
-                <strong>Bilder hinzufügen</strong>
-                <small>{{ imageUploadDescription }} · bis 10 MB · {{ selectedDetail.attachments.length }}/10 Bilder</small>
-              </span>
-              <input id="files" type="file" :accept="imageUploadAccept" multiple :disabled="busy || hasPendingUploads" @change="handleFiles" />
-            </label>
-
-            <ul v-if="selectedDetail.attachments.length || uploads.length" class="attachment-list" aria-label="Anhänge">
-              <li v-for="attachment in selectedDetail.attachments" :key="attachment.id">
-                <span class="attachment-icon" aria-hidden="true">⌁</span>
-                <span>
-                  <strong>{{ attachment.originalName }}</strong>
-                  <small>{{ formatFileSize(attachment.sizeBytes) }} · {{ attachment.mime }}</small>
-                </span>
-                <button type="button" :disabled="busy || hasPendingUploads" @click="removeAttachment(attachment)">Entfernen</button>
-              </li>
-              <li v-for="upload in uploads" :key="upload.id" class="attachment-list__upload">
-                <span class="attachment-icon" aria-hidden="true">◌</span>
-                <span>
-                  <strong>{{ upload.name }}</strong>
-                  <small v-if="upload.error" class="upload-error">{{ upload.error }}</small>
-                  <small v-else>Wird hochgeladen · {{ upload.progress }} %</small>
-                </span>
-              </li>
-            </ul>
-
-            <ul v-if="draftErrors.length" class="validation-list" aria-live="polite">
-              <li v-for="error in draftErrors" :key="error">{{ error }}</li>
-            </ul>
-
-            <div class="editor-actions">
-              <button class="button button--danger-quiet" type="button" :disabled="busy" @click="archiveDraft">Entwurf archivieren</button>
-              <div>
-                <button v-if="!reviewConfirmed" class="button button--primary" type="button" :disabled="!canReview" @click="reviewDraft">Zur Bestätigung prüfen <span aria-hidden="true">→</span></button>
-                <button v-else class="button button--primary" type="button" :disabled="busy || hasPendingUploads" @click="openConfirmDialog">Jetzt einsenden <span aria-hidden="true">→</span></button>
-              </div>
-            </div>
-            <p v-if="reviewConfirmed" class="ready-note"><span aria-hidden="true">✓</span> Alles sieht bereit aus. Mit dem nächsten Klick gibst du die Einsendung verbindlich an das Team weiter.</p>
+            <div class="editor-heading"><p class="eyebrow">{{ selectedDetail.reference }}</p></div>
+            <p class="editor-intro">Hier speichern wir deinen Entwurf – gespeicherte Änderungen bleiben nur bei dir lokal und werden an niemanden gesendet, bis du sie bewusst einreichst und bestätigst.</p>
+            <p class="save-state" :class="`save-state--${saveState}`" aria-live="polite"><span aria-hidden="true">{{ saveState === 'saving' ? '◌' : saveState === 'saved' ? '✓' : saveState === 'error' ? '!' : '•' }}</span>{{ saveState === 'saving' ? 'Speichert …' : saveState === 'saved' ? 'Gespeichert' : saveState === 'error' ? 'Speichern fehlgeschlagen' : 'Noch nicht gespeichert' }}</p>
+            <label class="field-label" for="draft-title">Titel <span>max. 180 Zeichen</span></label><input id="draft-title" v-model="draftTitle" class="text-input" maxlength="180" autocomplete="off" placeholder="Gib deiner Einsendung einen Titel" />
+            <fieldset class="embed-color-picker"><legend class="field-label">Embed-Farbe <span>für die veröffentlichte Discord-Nachricht</span></legend><div class="embed-color-picker__options" role="radiogroup" aria-label="Embed-Farbe auswählen"><button v-for="color in discordEmbedColors" :key="color.value" class="embed-color-option" :class="{ 'embed-color-option--selected': draftEmbedColor === color.value }" :style="discordSwatchStyle(color.value)" type="button" role="radio" :aria-checked="draftEmbedColor === color.value" :aria-label="`${color.label} auswählen`" @click="draftEmbedColor = color.value"><span class="embed-color-option__swatch" aria-hidden="true"></span><span>{{ color.label }}</span></button></div></fieldset>
+            <div class="parts-heading"><label class="field-label" for="draft-part-0">Deine Textteile</label><button class="inline-action" type="button" @click="addTextPart">+ Textteil</button></div><div class="text-parts"><div v-for="(_, index) in draftParts" :key="index" class="text-part"><div class="text-part__label"><span>Teil {{ index + 1 }}</span><button v-if="draftParts.length > 1" type="button" @click="removeTextPart(index)">Entfernen</button></div><textarea :id="`draft-part-${index}`" v-model="draftParts[index]" class="text-area" maxlength="4000" :rows="index === 0 ? 7 : 4" :placeholder="index === 0 ? 'Schreib einfach los – du kannst jederzeit weitermachen.' : 'Nächster Abschnitt'" /></div></div><p class="character-count" :class="{ 'character-count--warn': totalCharacters > 11_000 }">{{ totalCharacters.toLocaleString('de-DE') }} / 12.000 Zeichen</p>
+            <label class="upload-zone" :class="{ 'upload-zone--disabled': busy || hasPendingUploads }" for="files"><span class="upload-zone__icon" aria-hidden="true">↥</span><span><strong>Bilder hinzufügen</strong><small>{{ imageUploadDescription }} · bis 10 MB · {{ selectedDetail.attachments.length }}/10 Bilder</small></span><input id="files" type="file" :accept="imageUploadAccept" multiple :disabled="busy || hasPendingUploads" @change="handleFiles" /></label><ul v-if="selectedDetail.attachments.length || uploads.length" class="attachment-list" aria-label="Anhänge"><li v-for="attachment in selectedDetail.attachments" :key="attachment.id"><span class="attachment-icon" aria-hidden="true">⌁</span><span><strong>{{ attachment.originalName }}</strong><small>{{ formatFileSize(attachment.sizeBytes) }} · {{ attachment.mime }}</small></span><button type="button" :disabled="busy || hasPendingUploads" @click="removeAttachment(attachment)">Entfernen</button></li><li v-for="upload in uploads" :key="upload.id" class="attachment-list__upload"><span class="attachment-icon" aria-hidden="true">◌</span><span><strong>{{ upload.name }}</strong><small v-if="upload.error" class="upload-error">{{ upload.error }}</small><small v-else>Wird hochgeladen · {{ upload.progress }} %</small></span></li></ul><ul v-if="draftErrors.length" class="validation-list" aria-live="polite"><li v-for="error in draftErrors" :key="error">{{ error }}</li></ul><div class="editor-actions"><button class="button button--danger-quiet" type="button" :disabled="busy" @click="archiveDraft">Entwurf archivieren</button><div><button v-if="!reviewConfirmed" class="button button--primary" type="button" :disabled="!canReview" @click="reviewDraft">Zur Bestätigung prüfen <span aria-hidden="true">→</span></button><button v-else class="button button--primary" type="button" :disabled="busy || hasPendingUploads" @click="confirmAndSubmitDraft">Jetzt einsenden <span aria-hidden="true">→</span></button></div></div><p v-if="reviewConfirmed" class="ready-note"><span aria-hidden="true">✓</span> Alles sieht bereit aus. Mit dem nächsten Klick gibst du die Einsendung verbindlich an das Team weiter.</p>
           </div>
-
-          <aside class="preview-panel" aria-labelledby="preview-title">
-            <div class="preview-panel__heading">
-              <div>
-                <p class="eyebrow">Vorschau</p>
-                <h2 id="preview-title">Für Discord vorbereitet</h2>
-              </div>
-              <span>verbindlich nach Einsenden</span>
-            </div>
-            <p class="preview-panel__note">Dies ist eine Vorschau. Die tatsächliche Moderationskarte wird weiterhin vom bestehenden Discord-Workflow erzeugt.</p>
-            <div v-if="serverPreview" class="discord-preview" aria-label="Discord-Vorschau">
-              <div class="discord-preview__avatar">M</div>
-              <div class="discord-preview__body">
-                <div class="discord-preview__identity">
-                  <strong>Marmeladenoma</strong>
-                  <span class="bot-label">Bot</span>
-                  <time>Vorschau</time>
-                </div>
-                <div class="discord-embed">
-                  <div class="discord-embed__accent"></div>
-                  <div>
-                    <p class="discord-embed__title">🎁 Neue Einsendung · {{ serverPreview.title }}</p>
-                    <p class="discord-embed__copy">{{ serverPreview.moderationState }}</p>
-                    <div class="discord-embed__fields">
-                      <span><b>🔖 Referenz</b>{{ serverPreview.reference }}</span>
-                      <span><b>📎 Anhänge</b>{{ serverPreview.attachments.length }} Bild{{ serverPreview.attachments.length === 1 ? '' : 'er' }}</span>
-                    </div>
-                    <p v-if="serverPreview.text" class="discord-embed__excerpt">📖 {{ serverPreview.text }}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div v-else class="preview-loading">Vorschau wird vorbereitet …</div>
-          </aside>
+          <aside class="preview-panel" aria-labelledby="preview-title"><div class="preview-panel__heading"><div><h2 id="preview-title">Discord Vorschau</h2></div></div><p class="preview-panel__note">So sieht dein Beitrag aus, wenn du ihn absendest und er veröffentlicht wird. Die Vorschau aktualisiert sich in Echtzeit mit deinen Texten und Bildern.</p><div v-if="serverPreview" class="discord-preview" aria-label="Discord-Vorschau"><img v-if="hasDiscordBotAvatar" class="discord-preview__avatar" :src="discordBotAvatarUrl" alt="" @error="resetDiscordBotAvatar" /><span v-else class="discord-preview__avatar discord-preview__avatar--fallback" aria-hidden="true">M</span><div class="discord-preview__body"><div class="discord-preview__identity"><strong>{{ discordBot.name }}</strong><span class="bot-label">APP</span><time :datetime="serverPreview.createdAt">{{ discordTimestamp(serverPreview.createdAt) }}</time></div><div v-if="previewImages.length || previewFiles.length" class="discord-preview__attachments"><img v-for="attachment in previewImages" :key="attachment.id" class="discord-preview__image" :src="attachment.previewUrl" :alt="attachment.originalName" /><a v-for="attachment in previewFiles" :key="attachment.id" class="discord-preview__file" :href="attachment.previewUrl" target="_blank" rel="noreferrer"><span aria-hidden="true">📄</span><span>{{ attachment.originalName }}</span><small>{{ formatFileSize(attachment.sizeBytes) }}</small></a></div><div class="discord-embed" :style="discordEmbedStyle(serverPreview.embedColor)"><div class="discord-embed__accent"></div><div class="discord-embed__content"><p class="discord-embed__author">✨ Einsendung von {{ serverPreview.author }}</p><h3 class="discord-embed__title">🎄 {{ serverPreview.title }}</h3><p v-if="serverPreview.text" class="discord-embed__copy">{{ serverPreview.text }}</p><p v-else class="discord-embed__copy">Zu dieser Einsendung gehören Bilder. 📎</p><p class="discord-embed__footer">🎁 Einsendung {{ serverPreview.reference }} <span aria-hidden="true">•</span> {{ discordTimestamp(serverPreview.createdAt) }}</p></div></div></div></div><div v-else class="preview-loading">Vorschau wird vorbereitet …</div></aside>
         </section>
         <section v-else-if="screen === 'detail' && selectedDetail" class="detail-view page-enter" aria-labelledby="detail-title"><div class="detail-hero"><div><p class="eyebrow">{{ selectedDetail.reference }}</p><h1 id="detail-title">{{ selectedDetail.title || 'Ohne Titel' }}</h1><p>{{ selectedDetail.status === 'PUBLISHED' ? 'Dein Beitrag ist nun im öffentlichen Märchenland sichtbar.' : 'Hier siehst du den aktuellen Stand deiner eingesendeten Version.' }}</p></div><StatusBadge :tone="currentPresentation?.tone ?? 'quiet'" :label="currentPresentation?.label ?? selectedDetail.status" /></div><div class="detail-grid"><section><h2>Verlauf</h2><ol class="timeline"><li v-for="entry in timeline" :key="`${entry.label}-${entry.at}`" :class="`timeline__item--${entry.state}`"><span aria-hidden="true"></span><div><strong>{{ entry.label }}</strong><p v-if="entry.detail">{{ entry.detail }}</p><time :datetime="entry.at">{{ formatDate(entry.at) }}</time></div></li></ol></section><aside class="detail-aside"><h2>Deine Einsendung</h2><dl><div><dt>Textteile</dt><dd>{{ selectedDetail.parts.length }}</dd></div><div><dt>Anhänge</dt><dd>{{ selectedDetail.attachments.length }}</dd></div><div><dt>Letzte Änderung</dt><dd>{{ formatDate(selectedDetail.updatedAt) }}</dd></div></dl><p v-if="['APPROVED', 'REJECTED'].includes(selectedDetail.status)" class="discord-note">Du bekommst diese Entscheidung zusätzlich per Discord-DM.</p><a v-if="selectedDetail.publicPostUrl" class="button button--primary" :href="selectedDetail.publicPostUrl" target="_blank" rel="noreferrer">Öffentlichen Beitrag öffnen <span aria-hidden="true">↗</span></a><p v-else-if="selectedDetail.status === 'PUBLISHED'" class="discord-note">Der Link zum öffentlichen Discord-Beitrag wird gerade vorbereitet.</p></aside></div><section class="read-only-content"><h2>Eingereichte Version</h2><p v-for="part in selectedDetail.parts" :key="part.id">{{ part.content }}</p><ul v-if="selectedDetail.attachments.length" class="read-only-attachments"><li v-for="attachment in selectedDetail.attachments" :key="attachment.id"><span aria-hidden="true">⌁</span>{{ attachment.originalName }}</li></ul></section></section>
       </div></main>
   </div>
 
-  <dialog ref="confirmDialog" class="submit-dialog" aria-labelledby="submit-title"><form method="dialog" @submit.prevent="submitDraft"><p class="eyebrow">Ein letzter Blick</p><h2 id="submit-title">Wirklich an das Team senden?</h2><p>Danach ist diese Version geschützt und erscheint wie bisher zur Moderation im Discord-Channel.</p><div><button class="button button--quiet" type="button" @click="closeConfirmDialog">Noch einmal prüfen</button><button class="button button--primary" type="submit" :disabled="busy">Jetzt verbindlich einsenden</button></div></form></dialog>
 </template>

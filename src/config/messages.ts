@@ -62,7 +62,7 @@ export const messageConfigSchema = z.object({
       cardUpdateFailed: text,
       actionFailed: text
     }).strict(),
-    public: z.object({ title: text, author: text, description: text, footer: referenceMarker }).strict(),
+    public: z.object({ title: text, author: text, footer: referenceMarker }).strict(),
     notifications: z.object({ submitted: text, accepted: text, rejected: text }).strict()
   }).strict()
 }).strict();

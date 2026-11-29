@@ -1,34 +1,78 @@
+/*
+ * Farbkatalog
+ *
+ * Alle Oberflächen, Texte, Linien und Zustände der Website leiten sich aus
+ * diesen wenigen Markenfarben ab. Transparenzen verwenden ausschließlich
+ * dieselben Farben als Grundlage – dadurch gibt es keine neutralen KI-Grau-
+ * oder Fremdfarben mehr.
+ *
+ * Startseite: Nachtgrün, Inselgrün, Tannengrün, Creme und Gold
+ * Akzente: Waldgrün, Märchenrot und Tinten-Schwarz
+ */
 :root {
-  --paper: #fff9ee;
-  --paper-warm: #f7ead4;
-  --paper-quiet: #f3e5ce;
-  --ink: #2d261e;
-  --ink-soft: #6f6255;
-  --ink-faint: #9c8e7c;
-  --berry-950: #3a0b1d;
-  --berry-800: #68122d;
-  --berry-700: #7a1734;
-  --berry-600: #982543;
-  --berry-500: #c43b5b;
-  --berry-100: #f5d9df;
-  --orange-700: #b56304;
-  --orange-600: #d98208;
-  --orange-500: #f0a11f;
-  --orange-100: #ffebc4;
-  --pine-900: #153c35;
-  --pine-700: #225a4d;
-  --pine-500: #3b8472;
-  --pine-100: #d6eee6;
-  --gold-600: #b68b2d;
-  --gold-400: #dfbd67;
-  --gold-100: #faedc7;
-  --snow: #fffdf8;
-  --danger: #a42634;
-  --danger-soft: #fae0e1;
-  --line: rgba(79, 57, 39, 0.16);
-  --line-strong: rgba(79, 57, 39, 0.28);
-  --shadow-soft: 0 14px 34px rgba(59, 39, 23, 0.08);
-  --shadow-lift: 0 20px 48px rgba(58, 11, 29, 0.16);
+  --color-cream: #fff9ee;
+  --color-cream-warm: #f7ead4;
+  --color-cream-quiet: #f3e5ce;
+  --color-snow: #fffdf8;
+  --color-white: #ffffff;
+
+  --color-gold-deep: #b68b2d;
+  --color-gold: #dfbd67;
+  --color-gold-light: #faedc7;
+
+  --color-night-green: #0d3d33;
+  --color-island-green: #155d4c;
+  --color-pine-green: #0b473a;
+  --color-forest-green: #0f6b52;
+  --color-leaf-green: #23a873;
+  --color-mint-green: #d6f2e6;
+
+  --color-red-deep: #5a142b;
+  --color-red-dark: #7c1f3b;
+  --color-red: #b52f52;
+  --color-red-bright: #d94b70;
+  --color-red-light: #f7dce4;
+  --color-red-soft: #fbe8ed;
+
+  --color-black: #171714;
+
+  /* Semantische Tokens – ausschließlich aus dem Katalog oben abgeleitet. */
+  --paper: var(--color-cream);
+  --paper-warm: var(--color-cream-warm);
+  --paper-quiet: var(--color-cream-quiet);
+  --ink: var(--color-black);
+  --ink-soft: var(--color-island-green);
+  --ink-faint: var(--color-forest-green);
+
+  --berry-950: var(--color-red-deep);
+  --berry-800: var(--color-red-dark);
+  --berry-700: var(--color-red);
+  --berry-600: var(--color-red-bright);
+  --berry-500: var(--color-red-bright);
+  --berry-100: var(--color-red-light);
+
+  --orange-700: var(--color-gold-deep);
+  --orange-600: var(--color-gold-deep);
+  --orange-500: var(--color-gold);
+  --orange-100: var(--color-gold-light);
+
+  --pine-900: var(--color-night-green);
+  --pine-700: var(--color-forest-green);
+  --pine-500: var(--color-leaf-green);
+  --pine-100: var(--color-mint-green);
+
+  --gold-600: var(--color-gold-deep);
+  --gold-400: var(--color-gold);
+  --gold-100: var(--color-gold-light);
+  --snow: var(--color-snow);
+  --danger: var(--color-red);
+  --danger-soft: var(--color-red-soft);
+
+  --line: rgb(21 93 76 / 22%);
+  --line-strong: rgb(21 93 76 / 40%);
+  --shadow-soft: 0 14px 34px rgb(13 61 51 / 10%);
+  --shadow-lift: 0 20px 48px rgb(90 20 43 / 18%);
+
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 24px;

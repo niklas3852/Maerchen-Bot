@@ -7,6 +7,6 @@ dist
 web/dist
 coverage
 secrets
-config/.env
+config/.env.niklas
 .env.*
 npm-debug.log*

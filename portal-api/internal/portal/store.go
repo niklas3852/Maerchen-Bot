@@ -29,6 +29,7 @@ type Store interface {
 	DeleteSession(context.Context, string) error
 	ListSubmissions(context.Context, string, []SubmissionStatus) ([]Submission, error)
 	GetOwnedDetail(context.Context, string, string) (SubmissionDetail, error)
+	GetOwnedAttachment(context.Context, string, string, string) (Attachment, string, error)
 	CreateDraft(context.Context, User, string) (Submission, error)
 	UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error)
 	AttachUploaded(context.Context, string, string, UploadedAsset, time.Time, int) (Attachment, error)
@@ -129,7 +130,7 @@ func (store *PostgresStore) DeleteSession(ctx context.Context, sessionHash strin
 
 func (store *PostgresStore) ListSubmissions(ctx context.Context, authorID string, statuses []SubmissionStatus) ([]Submission, error) {
 	query := `
-		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.status::text,
+		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.embed_color, s.status::text,
 		       s.draft_stage, s.review_version, s.moderation_message_id, s.public_message_id, s.reviewed_by,
 		       s.reviewed_at, s.created_at, s.updated_at,
 		       (SELECT COUNT(*) FROM submission_parts p WHERE p.submission_id = s.id),
@@ -164,7 +165,7 @@ func (store *PostgresStore) ListSubmissions(ctx context.Context, authorID string
 
 func (store *PostgresStore) GetOwnedDetail(ctx context.Context, submissionID, authorID string) (SubmissionDetail, error) {
 	submission, err := scanSubmission(store.pool.QueryRow(ctx, `
-		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.status::text,
+		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.embed_color, s.status::text,
 		       s.draft_stage, s.review_version, s.moderation_message_id, s.public_message_id, s.reviewed_by,
 		       s.reviewed_at, s.created_at, s.updated_at,
 		       (SELECT COUNT(*) FROM submission_parts p WHERE p.submission_id = s.id),
@@ -178,6 +179,26 @@ func (store *PostgresStore) GetOwnedDetail(ctx context.Context, submissionID, au
 		return SubmissionDetail{}, err
 	}
 	return store.loadDetail(ctx, submission)
+}
+
+func (store *PostgresStore) GetOwnedAttachment(ctx context.Context, submissionID, authorID, attachmentID string) (Attachment, string, error) {
+	var attachment Attachment
+	var storageKey string
+	err := store.pool.QueryRow(ctx, `
+		SELECT a.id, a.original_name, a.safe_name, a.detected_mime, a.size_bytes, a.created_at, a.storage_key
+		FROM attachments a
+		JOIN submissions s ON s.id = a.submission_id
+		WHERE a.id = $1 AND a.submission_id = $2 AND s.author_id = $3
+	`, attachmentID, submissionID, authorID).Scan(
+		&attachment.ID, &attachment.OriginalName, &attachment.SafeName, &attachment.Mime, &attachment.SizeBytes, &attachment.CreatedAt, &storageKey,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Attachment{}, "", ErrNotFound
+	}
+	if err != nil {
+		return Attachment{}, "", err
+	}
+	return attachment, storageKey, nil
 }
 
 func (store *PostgresStore) loadDetail(ctx context.Context, submission Submission) (SubmissionDetail, error) {
@@ -256,7 +277,7 @@ func (store *PostgresStore) CreateDraft(ctx context.Context, user User, guildID 
 	submission, err := scanSubmission(transaction.QueryRow(ctx, `
 		INSERT INTO submissions (id, reference, guild_id, author_id, author_tag, origin)
 		VALUES ($1, $2, $3, $4, $5, 'WEB_PORTAL')
-		RETURNING id, reference, guild_id, author_id, author_tag, origin, title, status::text, draft_stage,
+		RETURNING id, reference, guild_id, author_id, author_tag, origin, title, embed_color, status::text, draft_stage,
 		          review_version, moderation_message_id, public_message_id, reviewed_by, reviewed_at, created_at,
 		          updated_at, 0::bigint, 0::bigint
 	`, id, reference, guildID, user.ID, user.Tag))
@@ -290,6 +311,10 @@ func (store *PostgresStore) UpdateDraft(ctx context.Context, submissionID, autho
 		return SubmissionDetail{}, ErrInvalidState
 	}
 	title := strings.TrimSpace(input.Title)
+	embedColor, validColor := NormalizeEmbedColor(input.EmbedColor)
+	if !validColor {
+		return SubmissionDetail{}, ErrInvalidState
+	}
 	if _, err := transaction.Exec(ctx, `DELETE FROM submission_parts WHERE submission_id = $1`, submissionID); err != nil {
 		return SubmissionDetail{}, err
 	}
@@ -318,12 +343,12 @@ func (store *PostgresStore) UpdateDraft(ctx context.Context, submissionID, autho
 	}
 	stage := draftStage(title, ordinal, attachmentCount)
 	if _, err := transaction.Exec(ctx, `
-		UPDATE submissions SET title = NULLIF($1, ''), draft_stage = $2, updated_at = NOW()
-		WHERE id = $3
-	`, title, stage, submissionID); err != nil {
+		UPDATE submissions SET title = NULLIF($1, ''), draft_stage = $2, embed_color = $3, updated_at = NOW()
+		WHERE id = $4
+	`, title, stage, embedColor, submissionID); err != nil {
 		return SubmissionDetail{}, err
 	}
-	if err := audit(ctx, transaction, submissionID, "USER", authorID, "WEB_DRAFT_UPDATED", map[string]any{"textParts": ordinal}); err != nil {
+	if err := audit(ctx, transaction, submissionID, "USER", authorID, "WEB_DRAFT_UPDATED", map[string]any{"textParts": ordinal, "embedColor": embedColor}); err != nil {
 		return SubmissionDetail{}, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
@@ -477,7 +502,7 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	}
 	defer func() { _ = transaction.Rollback(ctx) }()
 	submission, err := scanSubmission(transaction.QueryRow(ctx, `
-		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.status::text,
+		SELECT s.id, s.reference, s.guild_id, s.author_id, s.author_tag, s.origin, s.title, s.embed_color, s.status::text,
 		       s.draft_stage, s.review_version, s.moderation_message_id, s.public_message_id, s.reviewed_by,
 		       s.reviewed_at, s.created_at, s.updated_at,
 		       (SELECT COUNT(*) FROM submission_parts p WHERE p.submission_id = s.id),
@@ -512,7 +537,7 @@ func (store *PostgresStore) SubmitDraft(ctx context.Context, submissionID, autho
 	submission, err = scanSubmission(transaction.QueryRow(ctx, `
 		UPDATE submissions SET status = 'IN_REVIEW', draft_stage = 'COMPLETE', review_version = review_version + 1, updated_at = NOW()
 		WHERE id = $1
-		RETURNING id, reference, guild_id, author_id, author_tag, origin, title, status::text, draft_stage,
+		RETURNING id, reference, guild_id, author_id, author_tag, origin, title, embed_color, status::text, draft_stage,
 		          review_version, moderation_message_id, public_message_id, reviewed_by, reviewed_at, created_at,
 		          updated_at,
 		          (SELECT COUNT(*) FROM submission_parts p WHERE p.submission_id = submissions.id),
@@ -541,7 +566,7 @@ func scanSubmission(row pgx.Row) (Submission, error) {
 	var textPartCount, attachmentCount int64
 	err := row.Scan(
 		&submission.ID, &submission.Reference, &submission.GuildID, &submission.AuthorID, &submission.AuthorTag,
-		&submission.Origin, &submission.Title, &submission.Status, &submission.DraftStage, &submission.ReviewVersion,
+		&submission.Origin, &submission.Title, &submission.EmbedColor, &submission.Status, &submission.DraftStage, &submission.ReviewVersion,
 		&submission.ModerationMessageID, &submission.PublicMessageID, &submission.ReviewedBy, &submission.ReviewedAt,
 		&submission.CreatedAt, &submission.UpdatedAt, &textPartCount, &attachmentCount,
 	)

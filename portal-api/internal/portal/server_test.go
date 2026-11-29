@@ -26,6 +26,7 @@ type fakeStore struct {
 	statuses         []SubmissionStatus
 	detail           SubmissionDetail
 	asset            UploadedAsset
+	lastUpdate       UpdateDraftInput
 	healthErr        error
 	submitErr        error
 	consumeErr       error
@@ -62,10 +63,19 @@ func (store *fakeStore) ListSubmissions(_ context.Context, _ string, statuses []
 func (store *fakeStore) GetOwnedDetail(_ context.Context, _ string, _ string) (SubmissionDetail, error) {
 	return store.detail, nil
 }
+func (store *fakeStore) GetOwnedAttachment(_ context.Context, _ string, _ string, attachmentID string) (Attachment, string, error) {
+	for _, attachment := range store.detail.Attachments {
+		if attachment.ID == attachmentID {
+			return attachment, "object-key", nil
+		}
+	}
+	return Attachment{}, "", ErrNotFound
+}
 func (store *fakeStore) CreateDraft(context.Context, User, string) (Submission, error) {
 	return store.detail.Submission, nil
 }
-func (store *fakeStore) UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error) {
+func (store *fakeStore) UpdateDraft(_ context.Context, _ string, _ string, input UpdateDraftInput) (SubmissionDetail, error) {
+	store.lastUpdate = input
 	return store.detail, nil
 }
 func (store *fakeStore) AttachUploaded(_ context.Context, _ string, _ string, asset UploadedAsset, _ time.Time, _ int) (Attachment, error) {
@@ -92,6 +102,9 @@ func (store *fakeBlobStore) Put(_ context.Context, _ string, body io.Reader, _ s
 		return err
 	}
 	return nil
+}
+func (store *fakeBlobStore) Open(context.Context, string) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(store.body)), nil
 }
 func (store *fakeBlobStore) Delete(context.Context, string) error { return nil }
 
@@ -353,10 +366,90 @@ func TestPublishedDetailProvidesThePublicDiscordURL(t *testing.T) {
 	}
 }
 
+func TestPreviewUsesThePublicEmbedDataAndOwnedAttachmentURLs(t *testing.T) {
+	store := seededStore()
+	store.detail.EmbedColor = "#EB459E"
+	store.detail.Attachments = []Attachment{{ID: "attachment-1", OriginalName: "winter.png", SafeName: "winter.png", Mime: "image/png", SizeBytes: 12}}
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, authenticatedRequest(server, http.MethodGet, "/api/submissions/submission-1/preview"))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("preview response = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	for _, expected := range []string{"\"embedColor\":\"#EB459E\"", "\"createdAt\"", "\"previewUrl\":\"/api/submissions/submission-1/uploads/attachment-1\""} {
+		if !strings.Contains(response.Body.String(), expected) {
+			t.Fatalf("preview did not contain %q: %s", expected, response.Body.String())
+		}
+	}
+}
+
+func TestPreviewReturnsAnEmptyAttachmentArrayForFreshDrafts(t *testing.T) {
+	store := seededStore()
+	store.detail.Attachments = nil
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, authenticatedRequest(server, http.MethodGet, "/api/submissions/submission-1/preview"))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("preview response = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"attachments":[]`) {
+		t.Fatalf("fresh draft preview must expose an empty attachments array: %s", response.Body.String())
+	}
+}
+
+func TestAttachmentPreviewStreamsOnlyOwnedAttachment(t *testing.T) {
+	store := seededStore()
+	store.detail.Attachments = []Attachment{{ID: "attachment-1", OriginalName: "winter.png", SafeName: "winter.png", Mime: "image/png", SizeBytes: 12}}
+	blobs := &fakeBlobStore{body: []byte("image-data")}
+	server := testServer(store, blobs, &fakeScanner{})
+	response := httptest.NewRecorder()
+
+	server.ServeHTTP(response, authenticatedRequest(server, http.MethodGet, "/api/submissions/submission-1/uploads/attachment-1"))
+
+	if response.Code != http.StatusOK || response.Body.String() != "image-data" {
+		t.Fatalf("attachment response = %d %q", response.Code, response.Body.String())
+	}
+	if response.Header().Get("Content-Type") != "image/png" || !strings.HasPrefix(response.Header().Get("Content-Disposition"), "inline;") {
+		t.Fatalf("attachment headers were not safe for a preview: %#v", response.Header())
+	}
+}
+
+func TestDraftUpdateAcceptsOnlyPredefinedEmbedColors(t *testing.T) {
+	store := seededStore()
+	server := testServer(store, &fakeBlobStore{}, &fakeScanner{})
+
+	invalid := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1")
+	invalid.Header.Set("X-CSRF-Token", "csrf-value")
+	invalid.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","parts":[],"embedColor":"#FFFFFF"}`))
+	invalid.ContentLength = int64(len(`{"title":"Winterpost","parts":[],"embedColor":"#FFFFFF"}`))
+	invalidResponse := httptest.NewRecorder()
+	server.ServeHTTP(invalidResponse, invalid)
+	if invalidResponse.Code != http.StatusBadRequest {
+		t.Fatalf("invalid color response = %d, want 400", invalidResponse.Code)
+	}
+
+	valid := authenticatedRequest(server, http.MethodPut, "/api/submissions/submission-1")
+	valid.Header.Set("X-CSRF-Token", "csrf-value")
+	valid.Body = io.NopCloser(strings.NewReader(`{"title":"Winterpost","parts":[],"embedColor":"#eb459e"}`))
+	valid.ContentLength = int64(len(`{"title":"Winterpost","parts":[],"embedColor":"#eb459e"}`))
+	validResponse := httptest.NewRecorder()
+	server.ServeHTTP(validResponse, valid)
+	if validResponse.Code != http.StatusOK || store.lastUpdate.EmbedColor != "#EB459E" {
+		t.Fatalf("valid color was not normalized and saved: status=%d input=%#v", validResponse.Code, store.lastUpdate)
+	}
+}
+
 type foreignSubmissionStore struct{ *fakeStore }
 
 func (store *foreignSubmissionStore) GetOwnedDetail(context.Context, string, string) (SubmissionDetail, error) {
 	return SubmissionDetail{}, ErrNotFound
+}
+func (store *foreignSubmissionStore) GetOwnedAttachment(context.Context, string, string, string) (Attachment, string, error) {
+	return Attachment{}, "", ErrNotFound
 }
 func (store *foreignSubmissionStore) UpdateDraft(context.Context, string, string, UpdateDraftInput) (SubmissionDetail, error) {
 	return SubmissionDetail{}, ErrNotFound
@@ -385,6 +478,7 @@ func TestForeignSubmissionIsHiddenAcrossEverySubmissionRoute(t *testing.T) {
 		{name: "preview", method: http.MethodGet, path: "/api/submissions/foreign/preview"},
 		{name: "submit", method: http.MethodPost, path: "/api/submissions/foreign/submit"},
 		{name: "upload", method: http.MethodPost, path: "/api/submissions/foreign/uploads"},
+		{name: "view upload", method: http.MethodGet, path: "/api/submissions/foreign/uploads/attachment"},
 		{name: "remove upload", method: http.MethodDelete, path: "/api/submissions/foreign/uploads/attachment"},
 	}
 	for _, test := range cases {
@@ -583,18 +677,19 @@ func TestStaticPortalServesVueRoutesButNotMissingAssets(t *testing.T) {
 	}
 }
 
-func TestPublicConfigReturnsTheConfiguredFaviconWithoutLogin(t *testing.T) {
+func TestPublicConfigReturnsConfiguredLocalImagesWithoutLogin(t *testing.T) {
 	server := testServer(seededStore(), &fakeBlobStore{}, &fakeScanner{})
-	server.config.FaviconURL = "https://cdn.example.test/maerchen/favicon.png"
+	server.config.FaviconPath = "/images/maerchen/favicon.png"
+	server.config.DiscordBotAvatarPath = "/images/maerchen/discord-bot.jpg"
 
 	response := httptest.NewRecorder()
 	server.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/public-config", nil))
 
-	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"faviconUrl":"https://cdn.example.test/maerchen/favicon.png"`)) {
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"faviconUrl":"/images/maerchen/favicon.png"`)) || !bytes.Contains(response.Body.Bytes(), []byte(`"discordBotAvatarUrl":"/images/maerchen/discord-bot.jpg"`)) {
 		t.Fatalf("unexpected public config response: %d %s", response.Code, response.Body.String())
 	}
-	if !strings.Contains(response.Header().Get("Content-Security-Policy"), "https://cdn.example.test") {
-		t.Fatalf("favicon host was missing from image policy: %q", response.Header().Get("Content-Security-Policy"))
+	if strings.Contains(response.Header().Get("Content-Security-Policy"), "https://cdn.example.test") {
+		t.Fatalf("external image host leaked into image policy: %q", response.Header().Get("Content-Security-Policy"))
 	}
 }
 

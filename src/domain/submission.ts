@@ -29,6 +29,7 @@ export interface Submission {
   authorTag: string;
   origin: SubmissionOrigin;
   title: string | null;
+  embedColor: string;
   status: SubmissionStatus;
   draftStage: DraftStage;
   reviewVersion: number;

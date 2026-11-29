@@ -29,4 +29,11 @@ describe('database migrations', () => {
 
     expect(notification?.sql).toContain("'NOTIFY_SUBMITTED'");
   });
+
+  it('persists one of the predefined Discord embed colours with each submission', () => {
+    const embedColor = migrations.find((candidate) => candidate.id === '008_submission_embed_color');
+
+    expect(embedColor?.sql).toContain("ADD COLUMN embed_color TEXT NOT NULL DEFAULT '#5865F2'");
+    expect(embedColor?.sql).toContain("'#EB459E'");
+  });
 });

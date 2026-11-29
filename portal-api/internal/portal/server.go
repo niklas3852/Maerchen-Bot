@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -58,7 +59,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 		requestID = "unavailable"
 	}
 	request = request.WithContext(context.WithValue(request.Context(), requestCorrelationKey{}, &requestCorrelation{RequestID: requestID}))
-	securityHeaders(writer.Header(), server.config.CookieSecure, server.config.FaviconURL)
+	securityHeaders(writer.Header(), server.config.CookieSecure)
 	writer.Header().Set("X-Request-ID", requestID)
 	started := server.now()
 	recorded := &statusWriter{ResponseWriter: writer, status: http.StatusOK}
@@ -103,7 +104,10 @@ func (server *Server) publicConfig(writer http.ResponseWriter, request *http.Req
 		methodNotAllowed(writer)
 		return
 	}
-	writeJSON(writer, http.StatusOK, map[string]string{"faviconUrl": server.config.FaviconURL})
+	writeJSON(writer, http.StatusOK, map[string]string{
+		"faviconUrl":          server.config.FaviconPath,
+		"discordBotAvatarUrl": server.config.DiscordBotAvatarPath,
+	})
 }
 
 func (server *Server) startDiscordLogin(writer http.ResponseWriter, request *http.Request) {
@@ -279,8 +283,15 @@ func (server *Server) submissionRoute(writer http.ResponseWriter, request *http.
 		server.upload(writer, request, session, submissionID)
 		return
 	}
-	if len(parts) == 3 && parts[1] == "uploads" && request.Method == http.MethodDelete {
-		server.deleteUpload(writer, request, session, submissionID, parts[2])
+	if len(parts) == 3 && parts[1] == "uploads" {
+		switch request.Method {
+		case http.MethodGet:
+			server.attachmentContent(writer, request, session, submissionID, parts[2])
+		case http.MethodDelete:
+			server.deleteUpload(writer, request, session, submissionID, parts[2])
+		default:
+			methodNotAllowed(writer)
+		}
 		return
 	}
 	writeError(writer, http.StatusNotFound, "Ressource nicht gefunden.")
@@ -307,6 +318,12 @@ func (server *Server) updateDraft(writer http.ResponseWriter, request *http.Requ
 		writeError(writer, http.StatusBadRequest, "Titel oder Text sind zu lang.")
 		return
 	}
+	color, validColor := NormalizeEmbedColor(input.EmbedColor)
+	if !validColor {
+		writeError(writer, http.StatusBadRequest, "Bitte wähle eine der vorgegebenen Embed-Farben.")
+		return
+	}
+	input.EmbedColor = color
 	detail, err := server.store.UpdateDraft(request.Context(), submissionID, session.User.ID, input)
 	if err != nil {
 		storeError(writer, err)
@@ -332,7 +349,11 @@ func (server *Server) preview(writer http.ResponseWriter, request *http.Request,
 		return
 	}
 	server.correlateSubmission(request, detail.Submission)
-	writeJSON(writer, http.StatusOK, Preview(detail))
+	preview := Preview(detail)
+	for index := range preview.Attachments {
+		preview.Attachments[index].PreviewURL = fmt.Sprintf("/api/submissions/%s/uploads/%s", submissionID, preview.Attachments[index].ID)
+	}
+	writeJSON(writer, http.StatusOK, preview)
 }
 
 func (server *Server) submitDraft(writer http.ResponseWriter, request *http.Request, session Session, submissionID string) {
@@ -478,6 +499,24 @@ func (server *Server) deleteUpload(writer http.ResponseWriter, request *http.Req
 		// The database state is already correct. The failed object cleanup can be retried by retention cleanup.
 	}
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (server *Server) attachmentContent(writer http.ResponseWriter, request *http.Request, session Session, submissionID, attachmentID string) {
+	attachment, storageKey, err := server.store.GetOwnedAttachment(request.Context(), submissionID, session.User.ID, attachmentID)
+	if err != nil {
+		storeError(writer, err)
+		return
+	}
+	body, err := server.blobs.Open(request.Context(), storageKey)
+	if err != nil {
+		internalError(writer, err)
+		return
+	}
+	defer body.Close()
+	writer.Header().Set("Content-Type", attachment.Mime)
+	writer.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": attachment.SafeName}))
+	writer.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(writer, body)
 }
 
 func (server *Server) authenticatedSession(writer http.ResponseWriter, request *http.Request) (Session, string, bool) {

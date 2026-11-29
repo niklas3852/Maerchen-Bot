@@ -13,6 +13,7 @@ const submission: SubmissionDetail = {
   authorTag: 'Marmeladenoma',
   origin: 'WEB_PORTAL',
   title: 'Ein Wintermärchen',
+  embedColor: '#5865F2',
   status: 'IN_REVIEW',
   draftStage: 'COMPLETE',
   reviewVersion: 1,
@@ -48,12 +49,19 @@ describe('Discord message presentation', () => {
     expect(buttons[1]!.style).toBe(ButtonStyle.Danger);
   });
 
-  it('keeps submitted text readable and within Discord embed field limits', () => {
-    for (const message of [moderationMessage(submission, secret), publicMessage(submission)]) {
-      const embed = message.embeds![0]!.toJSON();
-      expect([messages.colors.orange, messages.colors.green].map(embedColor)).toContain(embed.color);
-      expect(embed.fields?.every((field) => field.value.length <= 1_024)).toBe(true);
-      expect(embed.fields?.some((field) => field.name.startsWith(messages.content.submission.textField))).toBe(true);
-    }
+  it('keeps moderation text readable and within Discord embed field limits', () => {
+    const embed = moderationMessage(submission, secret).embeds![0]!.toJSON();
+
+    expect(embed.color).toBe(embedColor(messages.colors.orange));
+    expect(embed.fields?.every((field) => field.value.length <= 1_024)).toBe(true);
+    expect(embed.fields?.some((field) => field.name.startsWith(messages.content.submission.textField))).toBe(true);
+  });
+
+  it('uses the selected colour and direct description for a public embed', () => {
+    const embed = publicMessage({ ...submission, embedColor: '#EB459E' }).embeds![0]!.toJSON();
+
+    expect(embed.color).toBe(0xeb459e);
+    expect(embed.description).toHaveLength(4_096);
+    expect(embed.fields).toBeUndefined();
   });
 });

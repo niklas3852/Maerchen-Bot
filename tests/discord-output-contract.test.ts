@@ -29,22 +29,20 @@ describe('Discord-Ausgabe-Vertrag', () => {
     });
   });
 
-  it('erzeugt die unveränderte Public-Message aus derselben Einsendung', () => {
+  it('erzeugt die veröffentlichte Discord-Nachricht aus derselben Einsendung', () => {
     const message = publicMessage(baselineSubmission);
     const embed = message.embeds![0]!.toJSON();
 
     expect(message.allowedMentions).toEqual({ parse: [] });
     expect(embed).toMatchObject({
-      color: embedColor(messages.colors.green),
+      color: 0x5865f2,
       title: '🎄 Die kleine Laterne im Schnee',
-      author: { name: '✨ Mit Liebe eingesendet von Winterfeder' },
-      description: 'Viel Freude beim Lesen, Anschauen und Mitfreuen! 🧡',
+      author: { name: '✨ Einsendung von Winterfeder' },
+      description: 'Unter dem Apfelbaum stand eine kleine Laterne und wartete auf den ersten Schnee.\n\nAls die Flocken kamen, leuchtete sie den Spatzen den Weg nach Hause.',
       footer: { text: '🎁 Einsendung M-2026-WINTER01' },
-      timestamp: '2026-11-28T12:00:00.000Z',
-      fields: [
-        { name: '📖 Text', value: 'Unter dem Apfelbaum stand eine kleine Laterne und wartete auf den ersten Schnee.\n\nAls die Flocken kamen, leuchtete sie den Spatzen den Weg nach Hause.' }
-      ]
+      timestamp: '2026-11-28T12:00:00.000Z'
     });
+    expect(embed.fields).toBeUndefined();
   });
 
   it('bindet die signierten Moderationsbuttons an Version und Einsendung', () => {

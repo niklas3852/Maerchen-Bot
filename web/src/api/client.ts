@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 type MeResponse = { user: PortalUser; csrfToken: string; expiresAt: string };
-export type PublicPortalConfig = { faviconUrl?: string };
+export type PublicPortalConfig = { faviconUrl?: string; discordBotAvatarUrl?: string };
 type ListResponse = { items: Submission[] };
 type SubmitResponse = { submission: Submission; alreadySubmitted: boolean };
 type UploadProgress = (progress: number) => void;
@@ -45,10 +45,10 @@ export class PortalApi {
     return this.request(`/api/submissions/${encodeURIComponent(id)}`);
   }
 
-  updateDraft(id: string, title: string, parts: string[]): Promise<SubmissionDetail> {
+  updateDraft(id: string, title: string, parts: string[], embedColor: string): Promise<SubmissionDetail> {
     return this.request(`/api/submissions/${encodeURIComponent(id)}`, {
       method: 'PUT',
-      body: JSON.stringify({ title, parts: parts.map((content) => ({ content })) })
+      body: JSON.stringify({ title, parts: parts.map((content) => ({ content })), embedColor })
     });
   }
 

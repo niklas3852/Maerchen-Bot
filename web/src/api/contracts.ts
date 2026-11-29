@@ -23,6 +23,7 @@ export type Submission = {
   authorTag: string;
   origin: SubmissionOrigin;
   title: string | null;
+  embedColor: string;
   status: SubmissionStatus;
   draftStage: 'TITLE' | 'CONTENT' | 'COMPLETE';
   moderationMessageId?: string;
@@ -49,6 +50,7 @@ export type Attachment = {
   mime: string;
   sizeBytes: number;
   createdAt: string;
+  previewUrl?: string;
 };
 
 export type AuditEvent = {
@@ -68,7 +70,8 @@ export type SubmissionPreview = {
   author: string;
   text: string;
   attachments: Attachment[];
-  moderationState: string;
+  embedColor: string;
+  createdAt: string;
 };
 
 export type SubmissionFilter = 'all' | 'draft' | 'ready' | 'review' | 'approved' | 'published' | 'rejected' | 'archived';

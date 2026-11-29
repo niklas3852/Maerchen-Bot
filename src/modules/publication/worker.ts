@@ -6,6 +6,7 @@ import type pino from 'pino';
 import type { AppConfig } from '../../config/env.js';
 import { formatMessage, messages } from '../../config/messages.js';
 import type { ClaimedJob, SubmissionRepository } from '../../db/repository.js';
+import { synchronizeDiscordBotIdentity } from '../../discord/identity.js';
 import { moderationMessage, publicMessage } from '../../discord/messages.js';
 import type { SubmissionDetail } from '../../domain/submission.js';
 import { ObjectStorage } from '../../services/object-storage.js';
@@ -30,7 +31,12 @@ export interface PublicationDiscordClient {
   isReady(): boolean;
   once(event: 'ready', listener: () => void): unknown;
   destroy(): void;
-  user: { id: string } | null;
+  user: {
+    id: string;
+    username?: string | null;
+    setUsername?: (name: string) => Promise<unknown>;
+    setAvatar?: (avatar: string) => Promise<unknown>;
+  } | null;
   channels: { fetch(id: string): Promise<unknown> };
   users: {
     fetch(id: string): Promise<{
@@ -72,6 +78,11 @@ export class PublicationWorker {
     await this.client.login(this.config.discordToken);
     if (!this.client.isReady()) {
       await new Promise<void>((resolve) => this.client.once('ready', () => resolve()));
+    }
+    try {
+      await synchronizeDiscordBotIdentity(this.client.user);
+    } catch (error) {
+      this.logger.warn({ err: error }, 'could not synchronize discord bot identity');
     }
     this.logger.info({ workerId: this.workerId }, 'publication worker connected');
     const recoveredJobs = await this.repository.recoverDeadJobs();

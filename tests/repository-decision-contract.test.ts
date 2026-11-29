@@ -16,6 +16,7 @@ function row(status: Submission['status']) {
     author_tag: baselineSubmission.authorTag,
     origin: baselineSubmission.origin,
     title: baselineSubmission.title,
+    embed_color: baselineSubmission.embedColor,
     status,
     draft_stage: baselineSubmission.draftStage,
     review_version: 3,

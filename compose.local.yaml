@@ -1,0 +1,13 @@
+services:
+  bot:
+    environment:
+      NODE_ENV: development
+
+  worker:
+    environment:
+      NODE_ENV: development
+
+  portal:
+    environment:
+      NODE_ENV: development
+      PORTAL_COOKIE_SECURE: "false"

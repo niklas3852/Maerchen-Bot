@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +41,8 @@ type Config struct {
 	ClamAVAddress           string
 	ClamAVRequired          bool
 	StaticDir               string
-	FaviconURL              string
+	FaviconPath             string
+	DiscordBotAvatarPath    string
 }
 
 func LoadConfig(source map[string]string) (Config, error) {
@@ -162,7 +164,11 @@ func LoadConfig(source map[string]string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	faviconURL, err := optionalHTTPURL(get("PORTAL_FAVICON_URL"), "PORTAL_FAVICON_URL")
+	faviconPath, err := optionalPublicImagePath(fallback(get("PORTAL_FAVICON_PATH"), "/images/favicon.svg"), "PORTAL_FAVICON_PATH")
+	if err != nil {
+		return Config{}, err
+	}
+	discordBotAvatarPath, err := optionalPublicImagePath(fallback(get("PORTAL_DISCORD_BOT_AVATAR_PATH"), "/images/discord-bot-avatar.jpg"), "PORTAL_DISCORD_BOT_AVATAR_PATH")
 	if err != nil {
 		return Config{}, err
 	}
@@ -197,7 +203,8 @@ func LoadConfig(source map[string]string) (Config, error) {
 		ClamAVAddress:           fallback(get("CLAMAV_ADDRESS"), fallback(get("CLAMAV_HOST"), "clamav")+":"+fallback(get("CLAMAV_PORT"), "3310")),
 		ClamAVRequired:          clamRequired,
 		StaticDir:               get("PORTAL_STATIC_DIR"),
-		FaviconURL:              faviconURL,
+		FaviconPath:             faviconPath,
+		DiscordBotAvatarPath:    discordBotAvatarPath,
 	}, nil
 }
 
@@ -261,13 +268,17 @@ func positiveInt64(raw string, fallbackValue int64, name string) (int64, error) 
 	return value, nil
 }
 
-func optionalHTTPURL(raw string, name string) (string, error) {
+func optionalPublicImagePath(raw string, name string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
 	parsed, err := url.ParseRequestURI(raw)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "", fmt.Errorf("%s must be an absolute HTTP(S) URL", name)
+	if err != nil {
+		return "", fmt.Errorf("%s must be a local path below /images/", name)
+	}
+	cleanPath := path.Clean(parsed.Path)
+	if parsed.IsAbs() || parsed.Host != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.EscapedPath() != parsed.Path || cleanPath != parsed.Path || !strings.HasPrefix(cleanPath, "/images/") {
+		return "", fmt.Errorf("%s must be a local path below /images/", name)
 	}
 	return parsed.String(), nil
 }

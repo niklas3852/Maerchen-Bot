@@ -51,8 +51,7 @@
     },
     "public": {
       "title": "🎄 {{title}}",
-      "author": "✨ Mit Liebe eingesendet von {{author}}",
-      "description": "Viel Freude beim Lesen, Anschauen und Mitfreuen! 🧡",
+      "author": "✨ Einsendung von {{author}}",
       "footer": "🎁 Einsendung {{reference}}"
     },
     "notifications": {

@@ -14,6 +14,7 @@ type SubmissionRow = {
   author_tag: string;
   origin: string;
   title: string | null;
+  embed_color: string;
   status: string;
   draft_stage: string;
   review_version: number;
@@ -86,6 +87,7 @@ const submissionColumns = [
   'author_tag',
   'origin',
   'title',
+  'embed_color',
   'status',
   'draft_stage',
   'review_version',
@@ -106,6 +108,7 @@ function submissionFromRow(row: SubmissionRow): Submission {
     authorTag: row.author_tag,
     origin: row.origin as SubmissionOrigin,
     title: row.title,
+    embedColor: row.embed_color,
     status: row.status as SubmissionStatus,
     draftStage: row.draft_stage as DraftStage,
     reviewVersion: row.review_version,

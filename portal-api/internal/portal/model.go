@@ -1,6 +1,33 @@
 package portal
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+const DefaultEmbedColor = "#5865F2"
+
+var allowedEmbedColors = map[string]struct{}{
+	"#5865F2": {}, // Blurple
+	"#57F287": {}, // Green
+	"#FEE75C": {}, // Yellow
+	"#EB459E": {}, // Fuchsia
+	"#ED4245": {}, // Red
+	"#00B0F4": {}, // Sky
+	"#9B59B6": {}, // Purple
+	"#1ABC9C": {}, // Teal
+	"#E67E22": {}, // Orange
+	"#2F3136": {}, // Graphite
+}
+
+func NormalizeEmbedColor(value string) (string, bool) {
+	color := strings.ToUpper(strings.TrimSpace(value))
+	if color == "" {
+		return DefaultEmbedColor, true
+	}
+	_, valid := allowedEmbedColors[color]
+	return color, valid
+}
 
 type SubmissionStatus string
 
@@ -49,6 +76,7 @@ type Submission struct {
 	AuthorTag           string           `json:"authorTag"`
 	Origin              SubmissionOrigin `json:"origin"`
 	Title               *string          `json:"title"`
+	EmbedColor          string           `json:"embedColor"`
 	Status              SubmissionStatus `json:"status"`
 	DraftStage          string           `json:"draftStage"`
 	ReviewVersion       int              `json:"-"`
@@ -77,6 +105,7 @@ type Attachment struct {
 	Mime         string    `json:"mime"`
 	SizeBytes    int64     `json:"sizeBytes"`
 	CreatedAt    time.Time `json:"createdAt"`
+	PreviewURL   string    `json:"previewUrl,omitempty"`
 }
 
 type SubmissionDetail struct {
@@ -110,8 +139,9 @@ type DraftPartInput struct {
 }
 
 type UpdateDraftInput struct {
-	Title string           `json:"title"`
-	Parts []DraftPartInput `json:"parts"`
+	Title      string           `json:"title"`
+	Parts      []DraftPartInput `json:"parts"`
+	EmbedColor string           `json:"embedColor"`
 }
 
 type UploadedAsset struct {
@@ -125,12 +155,13 @@ type UploadedAsset struct {
 }
 
 type SubmissionPreview struct {
-	Reference       string       `json:"reference"`
-	Title           string       `json:"title"`
-	Author          string       `json:"author"`
-	Text            string       `json:"text"`
-	Attachments     []Attachment `json:"attachments"`
-	ModerationState string       `json:"moderationState"`
+	Reference   string       `json:"reference"`
+	Title       string       `json:"title"`
+	Author      string       `json:"author"`
+	Text        string       `json:"text"`
+	Attachments []Attachment `json:"attachments"`
+	EmbedColor  string       `json:"embedColor"`
+	CreatedAt   time.Time    `json:"createdAt"`
 }
 
 func Preview(detail SubmissionDetail) SubmissionPreview {
@@ -148,12 +179,25 @@ func Preview(detail SubmissionDetail) SubmissionPreview {
 	if detail.Title != nil && *detail.Title != "" {
 		title = *detail.Title
 	}
+	// Keep the JSON contract stable for fresh drafts: an empty attachment
+	// collection is represented as [] rather than null.
+	attachments := make([]Attachment, 0, len(detail.Attachments))
+	attachments = append(attachments, detail.Attachments...)
 	return SubmissionPreview{
-		Reference:       detail.Reference,
-		Title:           title,
-		Author:          detail.AuthorTag,
-		Text:            text,
-		Attachments:     detail.Attachments,
-		ModerationState: "Entwurf – erst nach deiner Bestätigung wird die bekannte Discord-Moderationskarte erstellt.",
+		Reference:   detail.Reference,
+		Title:       title,
+		Author:      detail.AuthorTag,
+		Text:        text,
+		Attachments: attachments,
+		EmbedColor:  previewEmbedColor(detail.EmbedColor),
+		CreatedAt:   detail.CreatedAt,
 	}
+}
+
+func previewEmbedColor(value string) string {
+	color, valid := NormalizeEmbedColor(value)
+	if !valid {
+		return DefaultEmbedColor
+	}
+	return color
 }

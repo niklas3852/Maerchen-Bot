@@ -89,5 +89,12 @@ export const migrations: Migration[] = [
       'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
       "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_SUBMITTED', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT'));"
     ].join('\n')
+  },
+  {
+    id: '008_submission_embed_color',
+    sql: [
+      "ALTER TABLE submissions ADD COLUMN embed_color TEXT NOT NULL DEFAULT '#5865F2';",
+      "ALTER TABLE submissions ADD CONSTRAINT submissions_embed_color_check CHECK (embed_color IN ('#5865F2', '#57F287', '#FEE75C', '#EB459E', '#ED4245', '#00B0F4', '#9B59B6', '#1ABC9C', '#E67E22', '#2F3136'));"
+    ].join('\n')
   }
 ];
