@@ -55,14 +55,14 @@ let draftVersion = 0;
 let savedDraftVersion = -1;
 
 const filterContent: Record<SubmissionFilter, { label: string; copy: string }> = {
-  all: { label: 'Übersicht', copy: 'Alle Ideen, Einreichungen und Veröffentlichungen an einem Ort – so viele du möchtest.' },
+  all: { label: 'Übersicht', copy: 'Hier hast du eine Übersicht über alle deine Entwürfe, Einreichungen und Veröffentlichungen.' },
   draft: { label: 'Entwürfe', copy: 'Hier kannst du angefangene Ideen in Ruhe weiterführen.' },
   ready: { label: 'Bereit', copy: 'Diese Entwürfe sind bereit für deinen letzten Blick vor dem Einsenden.' },
-  review: { label: 'Eingesendet', copy: 'Diese Einsendungen wurden an das Team übergeben und werden gerade begleitet.' },
+  review: { label: 'Eingesendet', copy: 'Diese Einsendungen hast du bereits eingereicht – sie werden aktuell von den Moderatoren der Marmeladenoma auf unsere Richtlinien geprüft und dann automatisiert veröffentlicht.' },
   approved: { label: 'Angenommen', copy: 'Diese Einsendungen wurden angenommen und warten auf ihren Platz im Märchenland.' },
-  published: { label: 'Veröffentlicht', copy: 'Diese Geschichten sind bereits im Märchenland veröffentlicht.' },
-  rejected: { label: 'Abgelehnt', copy: 'Diese Einsendungen wurden diesmal nicht veröffentlicht.' },
-  archived: { label: 'Archiv', copy: 'Hier liegen deine archivierten Entwürfe und vergangenen Einsendungen.' }
+  published: { label: 'Veröffentlicht', copy: '' },
+  rejected: { label: 'Abgelehnt', copy: 'Diese Einsendungen wurden diesmal leider nicht veröffentlicht. Mach dir aber keine Sorgen – vielleicht passt deine nächste Idee besser, wir würden uns freuen, wenn du es nochmal versuchst.' },
+  archived: { label: 'Archiv', copy: 'Hier liegen deine archivierten Entwürfe und vergangenen Einsendungen – du kannst sie nicht mehr bearbeiten, aber noch ansehen.' }
 };
 
 const filters: { key: SubmissionFilter; label: string }[] = [
@@ -498,7 +498,26 @@ function messageFor(error: unknown, fallback: string): string { return error ins
     <main class="main-content"><header class="topbar"><button v-if="screen !== 'hub'" class="back-button" type="button" @click="backToHub()"><span aria-hidden="true">←</span> Übersicht</button><div v-else class="crumbs"><span>Mein Bereich</span><i aria-hidden="true">/</i><strong>{{ activeFilterContent.label }}</strong></div><div v-if="user" class="account"><div class="profile"><img v-if="user.avatarUrl" :src="user.avatarUrl" :alt="''" referrerpolicy="no-referrer" /><span v-else class="profile__avatar">{{ user.tag.slice(0, 1) }}</span><span class="profile__name">{{ user.tag }}</span></div><button class="logout-button" type="button" :disabled="busy" @click="logout">Abmelden</button></div></header>
       <div class="content-wrap"><p v-if="feedback" class="page-feedback" :class="{ 'page-feedback--success': feedback.startsWith('Deine Einsendung') }" role="status">{{ feedback }}</p>
 
-        <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title"><div class="welcome" :class="{ 'welcome--overview': activeFilter === 'all' }"><div><h1 id="hub-title">{{ activeFilter === 'all' ? `Hallo, ${user?.tag}.` : activeFilterContent.label }}</h1><p class="welcome__copy">{{ activeFilterContent.copy }}</p></div><button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button></div><section v-if="activeFilter === 'all'" class="detail-aside welcome-info" aria-labelledby="welcome-info-title"><h2 id="welcome-info-title">Herzlich Willkommen beim Adventsspecial 2026 der Marmeladenoma</h2><p>Mit „Neuer Entwurf“ startest du eine Einsendung: Gib ihr einen Titel, schreibe deinen Text, füge bei Bedarf Bilder hinzu und prüfe sie vor dem Einsenden. Über die Bereiche links wechselst du zwischen Eingesendetem, Veröffentlichtem und Archiv; mit „Übersicht“ kommst du aus einer Detailansicht zurück. Ein Klick auf einen Beitrag öffnet seinen Verlauf und die abgegebene Version.</p></section><div class="hub-list" :class="{ 'hub-list--empty': filteredSubmissions.length === 0 }" role="list" aria-label="Deine Einsendungen"><div v-if="filteredSubmissions.length" class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für deine Ideen.</h2><p>In diesem Status hast du derzeit keine Einsendungen</p></div></div></section>
+        <section v-if="screen === 'hub'" class="hub page-enter" aria-labelledby="hub-title">
+          <div class="welcome" :class="{ 'welcome--overview': activeFilter === 'all' }">
+            <div>
+              <h1 id="hub-title">{{ activeFilter === 'all' ? `Hallo, ${user?.tag}.` : activeFilterContent.label }}</h1>
+              <p v-if="activeFilter === 'published'" class="welcome__copy">
+                Herzlichen Glückwunsch, diese Einsendungen von dir wurden in unserem Kanal
+                <a v-if="publicChannelUrl" class="welcome__channel-link" :href="publicChannelUrl" target="_blank" rel="noreferrer">Adventsspecial <span aria-hidden="true">↗</span><span class="sr-only"> in Discord öffnen</span></a><strong v-else>Adventsspecial</strong>
+                veröffentlicht.
+              </p>
+              <p v-else class="welcome__copy">{{ activeFilterContent.copy }}</p>
+            </div>
+            <button class="button button--primary" type="button" :disabled="busy" @click="createDraft"><span aria-hidden="true">+</span> Neuer Entwurf</button>
+          </div>
+          <section v-if="activeFilter === 'all'" class="detail-aside welcome-info" aria-labelledby="welcome-info-title">
+            <h2 id="welcome-info-title">Herzlich Willkommen beim Adventsspecial der Märcheninsel</h2>
+            <p>Mit dem Button „Neuer Entwurf“ startest du eine Einsendung: Gib ihr einen Titel, schreibe deinen Text, füge gerne Bilder hinzu und prüfe sie vor dem Einsenden. Deine Einsendung kann dabei genauso individuell wie du selbst sein – beispielsweise ein Märchen, Gedichte, Zeichnungen, Kurzgeschichten oder auch persönliche Erfahrungen mit der Marmeladenoma, um nur ein paar Beispiele zu nennen. Über die Bereiche links wechselst du zwischen Eingesendetem, Veröffentlichtem und Archiv.</p>
+            <p class="welcome-info__closing">Viel Spaß beim Einsenden! 🎄</p>
+          </section>
+          <div class="hub-list" :class="{ 'hub-list--empty': filteredSubmissions.length === 0 }" role="list" aria-label="Deine Einsendungen"><div v-if="filteredSubmissions.length" class="list-header" aria-hidden="true"><span>Beitrag</span><span>Status</span><span>Zuletzt geändert</span></div><button v-for="submission in filteredSubmissions" :key="submission.id" class="submission-row" type="button" role="listitem" @click="openSubmission(submission.id)"><span class="submission-row__main"><span class="submission-row__title">{{ submission.title || 'Ohne Titel' }}</span><span class="submission-row__excerpt">{{ submission.reference }}</span></span><StatusBadge :tone="presentationFor(submission).tone" :label="presentationFor(submission).label" /><time class="submission-row__date" :datetime="submission.updatedAt">{{ formatDate(submission.updatedAt) }}</time><span class="submission-row__arrow" aria-hidden="true">→</span></button><div v-if="filteredSubmissions.length === 0" class="empty-state"><span aria-hidden="true">✦</span><h2>Hier ist noch Platz für deine Ideen.</h2><p>In diesem Status hast du derzeit keine Einsendungen</p></div></div>
+        </section>
         <section v-else-if="screen === 'editor' && selectedDetail" class="editor-layout page-enter" aria-label="Entwurf bearbeiten">
           <div class="editor-main">
             <div class="editor-heading"><p class="eyebrow">{{ selectedDetail.reference }}</p></div>
