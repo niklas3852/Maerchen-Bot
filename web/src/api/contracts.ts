@@ -151,7 +151,7 @@ export function timelineFor(detail: SubmissionDetail): TimelineEntry[] {
   const events = detail.auditEvents.map((event) => ({
     label: auditLabels[event.eventType] ?? 'Status aktualisiert',
     detail: event.eventType === 'WEB_SUBMITTED_FOR_REVIEW'
-      ? 'Die bekannte Moderationskarte wird im Discord-Channel vorbereitet.'
+      ? 'Unsere Moderatoren schauen sich deine Einsendung jetzt an und prüfen, ob sie unseren Richtlinien entspricht.'
       : '',
     at: event.createdAt,
     state: 'complete' as const

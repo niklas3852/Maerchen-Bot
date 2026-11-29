@@ -32,6 +32,9 @@ describe('portal presentation helpers', () => {
       attachments: [],
       auditEvents: [{ eventType: 'WEB_SUBMITTED_FOR_REVIEW', createdAt: '2026-11-28T12:00:00Z' }]
     };
-    expect(timelineFor(detail)[0]?.label).toBe('An das Team gesendet');
+    expect(timelineFor(detail)[0]).toMatchObject({
+      label: 'An das Team gesendet',
+      detail: 'Unsere Moderatoren schauen sich deine Einsendung jetzt an und prüfen, ob sie unseren Richtlinien entspricht.'
+    });
   });
 });
