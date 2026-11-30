@@ -41,6 +41,8 @@ jobs:
           cache: false
       - run: npm ci
       - run: npm --prefix web ci
+      - run: python3 -m py_compile ops/release-agent/release_agent.py
+      - run: python3 -m unittest discover -s tests -p 'release_agent_test.py' -v
       - run: npm run check
       - run: npm test
       - run: npm --prefix web test
@@ -65,12 +67,19 @@ jobs:
           S3_BUCKET: ci-submissions
           S3_ENDPOINT: https://object.example.test
           S3_REGION: eu-central-1
+          RELEASE_MIGRATE_IMAGE: ghcr.io/niklas3852/maerchen-bot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          RELEASE_BOT_IMAGE: ghcr.io/niklas3852/maerchen-bot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          RELEASE_WORKER_IMAGE: ghcr.io/niklas3852/maerchen-bot@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          RELEASE_PORTAL_IMAGE: ghcr.io/niklas3852/maerchen-portal@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+          RELEASE_SECRETS_DIRECTORY: ${{ github.workspace }}/secrets
+          RELEASE_CADDYFILE_PATH: ${{ github.workspace }}/ops/release-agent/Caddyfile
         run: |
           mkdir -p secrets
           touch secrets/database_url secrets/discord_token secrets/interaction_signing_secret
           touch secrets/discord_oauth_client_secret secrets/portal_session_signing_secret
           touch secrets/s3_access_key_id secrets/s3_secret_access_key secrets/postgres_password
           docker compose config -q
+          docker compose -f ops/release-agent/compose.release.yaml config -q
 
   container:
     name: container (${{ matrix.name }})

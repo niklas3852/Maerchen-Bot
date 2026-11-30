@@ -52,7 +52,7 @@ describe('immutable release pipeline contract', () => {
 
   it('records a truthful pending deployment and defers destructive cleanup until it is state-aware', () => {
     expect(workflow).toContain("state: 'pending'");
-    expect(workflow).toContain('production remains unchanged until the Phase 3 pull-based agent runs');
+    expect(workflow).toContain('eligible for the root-owned pull-based host agent');
     expect(workflow).toContain('Report untagged package versions without deleting them');
     expect(workflow).toContain('select((.metadata.container.tags // []) | length == 0)');
     expect(workflow).not.toContain('packages/container/${package}/versions/${version_id}');

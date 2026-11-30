@@ -1,0 +1,10 @@
+{$CADDY_DOMAIN} {
+	encode zstd gzip
+
+	@health path /healthz
+	respond @health 404
+
+	# Caddy supplies the canonical X-Forwarded-* headers itself. The portal is
+	# isolated from the public network, so it can trust only this proxy hop.
+	reverse_proxy portal:8080
+}

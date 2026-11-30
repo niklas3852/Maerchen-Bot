@@ -63,9 +63,22 @@ Ein erfolgreicher CI-Lauf für einen Push nach `main` startet getrennt davon die
 
 Die Pipeline akzeptiert ausschließlich erfolgreiche CI-Läufe aus diesem Repository und von `main`; Pull Requests, Forks und Produktionszugangsdaten erhalten keine Veröffentlichungsrechte. Die Container tragen außerdem den Quell-Repository- und Commit-Label, damit GHCR sie mit diesem Repository verknüpft. Die Pakete bleiben bei der ersten Veröffentlichung absichtlich privat – die spätere Pull-basierte Server-Automatisierung erhält in Phase 3 bei Bedarf nur ein separates, lokal gespeichertes Leserecht.
 
-Phase 2 verändert den laufenden Server nicht. Sie erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen wahrheitsgemäß als `pending` markierten GitHub-Production-Deployment-Eintrag. Erst der in Phase 3 vorgesehene Server-Agent darf diese Digest-Referenzen ziehen und produktiv aktivieren. Dadurch kann das Veröffentlichen selbst keinen Live-Ausfall auslösen.
+Die GitHub-Pipeline erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen als `pending` markierten Eignungs-Eintrag. Der Eintrag bedeutet bewusst nur, dass CI den Release freigegeben hat: Der serverseitige Agent führt die tatsächliche Aktivierung aus und speichert deren Zustand lokal. Dadurch benötigt GitHub keinen SSH-, Docker- oder sonstigen Schreibzugriff auf die Produktion.
 
 Nach jeder Veröffentlichung protokolliert die Pipeline die Zahl getaggter und ungetaggter GHCR-Manifeste, löscht aber noch nichts. Ein Build-Index kann ungetaggte Plattform- oder Provenance-Manifeste referenzieren; ihre Löschung könnte selbst bei erhaltenem SHA-Tag einen späteren Pull beschädigen. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden durch Phase 2 niemals gelöscht. Eine zustandsbewusste Bereinigung folgt erst, wenn Phase 3 den aktiven und den Rollback-Stand auf dem Server protokolliert.
+
+## Pull-basierte Produktiv-Aktivierung
+
+Der Phase-3-Agent ist ein root-eigener systemd-One-Shot mit einem einminütigen Timer. Er ruft ausschließlich ausgehend HTTPS zu GitHub auf, akzeptiert nur ein exakt zum GitHub-Release passendes Manifest mit zwei `@sha256`-Image-Referenzen und zieht beide Images vor einem Containerwechsel. GitHub erhält dabei keinen eingehenden SSH- oder Docker-Zugang zum Server.
+
+Der Agent nutzt eine separat installierte, root-eigene Compose-Datei ohne `build`-Direktiven. Beim Bootstrap versiegt er zudem die Produktionsumgebung und alle Secret-Dateien als root-eigene Momentaufnahme, damit ein Root-Timer nicht aus deploy-schreibbaren Pfaden liest. Vor Migrationen erstellt er einen lokalen PostgreSQL-Checkpoint, führt die Migration bei noch laufenden alten Diensten aus, ersetzt anschließend Portal, Bot und Worker nacheinander und prüft Container-Readiness, Portal-Health, Caddy und die öffentliche HTTPS-Seite. Bei einem Fehler nach einem Dienstwechsel stellt er ausschließlich einen bekannten vorherigen Bildstand wieder her; Volumes, Tabellen und Object-Storage-Inhalte werden nie entfernt. Der genaue Bootstrap-, Status- und Rollback-Ablauf steht in [ops/release-agent/README.md](ops/release-agent/README.md).
+
+Automatisch aktualisiert werden ausschließlich die getesteten Anwendungsimages
+(Portal inklusive Webseite, Bot, Worker und Migrationen). Root-nahe Host-Dateien
+wie der Agent selbst, seine Compose-Datei, Caddy, systemd-Units sowie die
+versiegelte Umgebung und Secrets bleiben absichtlich ein überprüfter lokaler
+Administrationsschritt. Diese Grenze verhindert, dass ein Repository- oder
+CI-Zugang allein Root-Verhalten auf dem Server verändern kann.
 
 ## Texte und Gestaltung
 

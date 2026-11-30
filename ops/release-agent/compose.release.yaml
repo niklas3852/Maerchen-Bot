@@ -1,0 +1,235 @@
+name: maerchen-bot
+
+# This file is installed root-owned beside the release agent.  It intentionally
+# contains no build directives: the agent accepts only already-pulled immutable
+# image references and always invokes Compose with --no-build and --pull never.
+x-bot-environment: &bot-environment
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL_FILE: /run/secrets/database_url
+  DISCORD_TOKEN_FILE: /run/secrets/discord_token
+  INTERACTION_SIGNING_SECRET_FILE: /run/secrets/interaction_signing_secret
+  S3_ACCESS_KEY_ID_FILE: /run/secrets/s3_access_key_id
+  S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret_access_key
+  DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID}
+  DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+  ADMIN_USER_ID: ${ADMIN_USER_ID:-}
+  MODERATION_CHANNEL_ID: ${MODERATION_CHANNEL_ID}
+  PUBLIC_CHANNEL_ID: ${PUBLIC_CHANNEL_ID}
+  MODERATOR_ROLE_IDS: ${MODERATOR_ROLE_IDS}
+  DATABASE_SSL: ${DATABASE_SSL:-true}
+  S3_REGION: ${S3_REGION}
+  S3_BUCKET: ${S3_BUCKET}
+  S3_ENDPOINT: ${S3_ENDPOINT}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  S3_SERVER_SIDE_ENCRYPTION: ${S3_SERVER_SIDE_ENCRYPTION:-none}
+  MAX_DRAFT_AGE_HOURS: ${MAX_DRAFT_AGE_HOURS:-48}
+  EXPIRED_RETENTION_DAYS: ${EXPIRED_RETENTION_DAYS:-7}
+  REJECTED_RETENTION_DAYS: ${REJECTED_RETENTION_DAYS:-30}
+  HEALTH_PORT: 3000
+
+x-bot-secrets: &bot-secrets
+  - database_url
+  - discord_token
+  - interaction_signing_secret
+  - s3_access_key_id
+  - s3_secret_access_key
+
+x-portal-environment: &portal-environment
+  NODE_ENV: production
+  PORTAL_ADDRESS: :8080
+  PORTAL_STATIC_DIR: /app/web
+  PORTAL_FAVICON_PATH: ${PORTAL_FAVICON_PATH:-/images/favicon.svg}
+  PORTAL_DISCORD_BOT_AVATAR_PATH: ${PORTAL_DISCORD_BOT_AVATAR_PATH:-/images/discord-bot-avatar.jpg}
+  PORTAL_COOKIE_SECURE: "true"
+  PORTAL_TRUST_PROXY: "true"
+  DATABASE_URL_FILE: /run/secrets/database_url
+  DISCORD_APPLICATION_ID: ${DISCORD_APPLICATION_ID}
+  DISCORD_OAUTH_CLIENT_SECRET_FILE: /run/secrets/discord_oauth_client_secret
+  PORTAL_SESSION_SIGNING_SECRET_FILE: /run/secrets/portal_session_signing_secret
+  PORTAL_DISCORD_REDIRECT_URI: ${PORTAL_DISCORD_REDIRECT_URI}
+  DISCORD_GUILD_ID: ${DISCORD_GUILD_ID}
+  PUBLIC_CHANNEL_ID: ${PUBLIC_CHANNEL_ID}
+  S3_REGION: ${S3_REGION}
+  S3_BUCKET: ${S3_BUCKET}
+  S3_ENDPOINT: ${S3_ENDPOINT}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-false}
+  S3_SERVER_SIDE_ENCRYPTION: ${S3_SERVER_SIDE_ENCRYPTION:-none}
+  S3_ACCESS_KEY_ID_FILE: /run/secrets/s3_access_key_id
+  S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret_access_key
+  CLAMAV_HOST: ${CLAMAV_HOST:-clamav}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+  CLAMAV_REQUIRED: ${CLAMAV_REQUIRED:-true}
+  PORTAL_LOGIN_ATTEMPTS_PER_MINUTE: ${PORTAL_LOGIN_ATTEMPTS_PER_MINUTE:-10}
+  PORTAL_DRAFTS_PER_MINUTE: ${PORTAL_DRAFTS_PER_MINUTE:-20}
+  PORTAL_DRAFT_UPDATES_PER_MINUTE: ${PORTAL_DRAFT_UPDATES_PER_MINUTE:-30}
+  PORTAL_ATTACHMENT_CHANGES_PER_MINUTE: ${PORTAL_ATTACHMENT_CHANGES_PER_MINUTE:-30}
+  PORTAL_UPLOADS_PER_MINUTE: ${PORTAL_UPLOADS_PER_MINUTE:-12}
+  PORTAL_SUBMITS_PER_MINUTE: ${PORTAL_SUBMITS_PER_MINUTE:-8}
+  MAX_TEXT_PARTS: ${MAX_TEXT_PARTS:-20}
+
+x-portal-secrets: &portal-secrets
+  - database_url
+  - discord_oauth_client_secret
+  - portal_session_signing_secret
+  - s3_access_key_id
+  - s3_secret_access_key
+
+services:
+  postgres:
+    image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    environment:
+      POSTGRES_DB: maerchen
+      POSTGRES_USER: maerchen
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maerchen -d maerchen"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  clamav:
+    image: clamav/clamav:1.5.5-debian@sha256:85f35b3eee903dbd96c5ca250c5aa13d230d97987c0f876f7d46f001f9414239
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  migrate:
+    image: ${RELEASE_MIGRATE_IMAGE:?Set RELEASE_MIGRATE_IMAGE to an immutable or captured local image}
+    pull_policy: never
+    command: ["dist/db/migrate.js"]
+    environment: *bot-environment
+    secrets: *bot-secrets
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  bot:
+    image: ${RELEASE_BOT_IMAGE:?Set RELEASE_BOT_IMAGE to an immutable or captured local image}
+    pull_policy: never
+    command: ["dist/bot.js"]
+    environment: *bot-environment
+    secrets: *bot-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  worker:
+    image: ${RELEASE_WORKER_IMAGE:?Set RELEASE_WORKER_IMAGE to an immutable or captured local image}
+    pull_policy: never
+    command: ["dist/worker.js"]
+    environment: *bot-environment
+    secrets: *bot-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  portal:
+    image: ${RELEASE_PORTAL_IMAGE:?Set RELEASE_PORTAL_IMAGE to an immutable or captured local image}
+    pull_policy: never
+    environment: *portal-environment
+    secrets: *portal-secrets
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "/app/portal-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.10.0-alpine@sha256:ae4458638da8e1a91aafffb231c5f8778e964bca650c8a8cb23a7e8ac557aa3c
+    environment:
+      CADDY_DOMAIN: ${CADDY_DOMAIN:?Set CADDY_DOMAIN to the public HTTPS hostname}
+    depends_on:
+      portal:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ${RELEASE_CADDYFILE_PATH:?Set RELEASE_CADDYFILE_PATH}:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
+
+secrets:
+  database_url:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/database_url
+  discord_token:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/discord_token
+  interaction_signing_secret:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/interaction_signing_secret
+  discord_oauth_client_secret:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/discord_oauth_client_secret
+  portal_session_signing_secret:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/portal_session_signing_secret
+  s3_access_key_id:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/s3_access_key_id
+  s3_secret_access_key:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/s3_secret_access_key
+  postgres_password:
+    file: ${RELEASE_SECRETS_DIRECTORY:?Set RELEASE_SECRETS_DIRECTORY}/postgres_password
