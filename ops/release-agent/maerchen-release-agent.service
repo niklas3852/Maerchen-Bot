@@ -1,0 +1,42 @@
+[Unit]
+Description=AdventsMärchenland pull-based production release agent
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+ConditionPathExists=/etc/maerchen-bot/release-agent.env
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+WorkingDirectory=/usr/local/lib/maerchen-bot
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/local/lib/maerchen-bot/release_agent.py --config /etc/maerchen-bot/release-agent.env --once
+# Pulls, a database checkpoint, a migration and three guarded service rollouts
+# each have their own bounded timeout. The unit timeout must exceed their worst
+# case so systemd never kills the coordinator halfway through a recovery.
+TimeoutStartSec=1h
+RuntimeDirectory=maerchen-bot-release-agent
+RuntimeDirectoryMode=0700
+StateDirectory=maerchen-bot/release-agent
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/maerchen-bot/release-agent /run/maerchen-bot-release-agent
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

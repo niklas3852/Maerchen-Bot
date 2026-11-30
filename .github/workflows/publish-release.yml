@@ -137,7 +137,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$RELEASE_SHA" \
             --title "Immutable release $RELEASE_SHA" \
-            --notes "Images and the release manifest were published after the protected main CI gate. This release is pending the Phase 3 pull-based production agent; no server has been changed by this workflow."
+            --notes "Images and the release manifest were published after the protected main CI gate. The root-owned pull-based host agent verifies and activates this release locally; this workflow never opens inbound production access."
           release_url="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)"
           echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
       - name: Record the pending production deployment
@@ -152,7 +152,7 @@ jobs:
           writeFileSync('deployment-request.json', `${JSON.stringify({
             ref: process.env.RELEASE_SHA,
             environment: 'production',
-            description: 'Immutable release manifest published; production remains unchanged until the Phase 3 pull-based agent runs.',
+            description: 'Immutable release manifest published and eligible for the root-owned pull-based host agent.',
             auto_merge: false,
             required_contexts: [],
             transient_environment: false,
@@ -169,7 +169,7 @@ jobs:
             environment: 'production',
             environment_url: 'https://adventsspecial.de',
             log_url: process.env.RELEASE_URL,
-            description: 'Immutable images and manifest are ready. The production host will consume this only in Phase 3.',
+            description: 'Immutable images and manifest are ready. GitHub records eligibility; the host agent records actual activation locally.',
             auto_inactive: false
           })}\n`);
           NODE

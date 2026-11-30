@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run this installer with sudo as root." >&2
+  exit 1
+fi
+
+source_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+install_root="/usr/local/lib/maerchen-bot"
+config_path="/etc/maerchen-bot/release-agent.env"
+state_directory="/var/lib/maerchen-bot/release-agent"
+agent_path="${install_root}/release_agent.py"
+source_environment_path="/etc/maerchen-bot/production.env"
+source_secrets_directory="/srv/maerchen-bot/secrets"
+sealed_input_directory="/etc/maerchen-bot/release-agent"
+sealed_environment_path="${sealed_input_directory}/production.env"
+sealed_secrets_directory="${sealed_input_directory}/secrets"
+runtime_directory="/run/maerchen-bot-release-agent"
+release_lock_path="${runtime_directory}/release-agent.lock"
+required_secret_names=(
+  database_url
+  discord_token
+  interaction_signing_secret
+  discord_oauth_client_secret
+  portal_session_signing_secret
+  s3_access_key_id
+  s3_secret_access_key
+  postgres_password
+)
+
+require_regular_source_file() {
+  local source_path="$1"
+  if [[ ! -f "${source_path}" || -L "${source_path}" ]]; then
+    echo "Expected a regular, non-symlink source file: ${source_path}" >&2
+    exit 1
+  fi
+}
+
+seal_file() {
+  local source_path="$1"
+  local destination_path="$2"
+  local destination_directory temporary_path
+
+  require_regular_source_file "${source_path}"
+  destination_directory="$(dirname "${destination_path}")"
+  install -d -o root -g root -m 0700 "${destination_directory}"
+  temporary_path="$(mktemp "${destination_directory}/.$(basename "${destination_path}").XXXXXX")"
+  if ! install -m 0600 -o root -g root "${source_path}" "${temporary_path}"; then
+    rm -f -- "${temporary_path}"
+    exit 1
+  fi
+  mv -f -- "${temporary_path}" "${destination_path}"
+  chmod 0600 "${destination_path}"
+}
+
+seal_runtime_inputs() {
+  if [[ ! -d "${source_secrets_directory}" || -L "${source_secrets_directory}" ]]; then
+    echo "Expected a real production secrets directory: ${source_secrets_directory}" >&2
+    exit 1
+  fi
+
+  install -d -o root -g root -m 0700 "${sealed_input_directory}" "${sealed_secrets_directory}"
+  seal_file "${source_environment_path}" "${sealed_environment_path}"
+  for secret_name in "${required_secret_names[@]}"; do
+    seal_file "${source_secrets_directory}/${secret_name}" "${sealed_secrets_directory}/${secret_name}"
+  done
+  echo "Sealed root-only production environment and secrets for the release agent."
+}
+
+# A host-file update must never overwrite the running coordinator. The agent
+# holds this exact lock for every bootstrap, poll and rollback operation; fail
+# closed instead of stopping it halfway through a live rollout.
+if [[ "${1:-install}" == "install" || "${1:-install}" == "seal" ]]; then
+  install -d -o root -g root -m 0700 "${runtime_directory}"
+  exec 9>"${release_lock_path}"
+  if ! flock -n 9; then
+    echo "The release agent is active. Wait for it to finish before updating host files." >&2
+    exit 1
+  fi
+fi
+
+install -d -o root -g root -m 0755 "${install_root}"
+install -d -o root -g root -m 0700 "${state_directory}" "${state_directory}/checkpoints" "${state_directory}/history"
+install -m 0755 -o root -g root "${source_directory}/release_agent.py" "${agent_path}"
+install -m 0644 -o root -g root "${source_directory}/compose.release.yaml" "${install_root}/compose.release.yaml"
+install -m 0644 -o root -g root "${source_directory}/Caddyfile" "${install_root}/Caddyfile"
+install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.service" /etc/systemd/system/maerchen-release-agent.service
+install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.timer" /etc/systemd/system/maerchen-release-agent.timer
+ln -sfn "${agent_path}" /usr/local/sbin/maerchen-release-agent
+
+if [[ ! -e "${config_path}" ]]; then
+  install -m 0600 -o root -g root "${source_directory}/release-agent.env.example" "${config_path}"
+  echo "Created ${config_path}. Create the separate root-only GHCR read token file before enabling the timer." >&2
+fi
+
+systemctl daemon-reload
+
+case "${1:-install}" in
+  install)
+    seal_runtime_inputs
+    echo "Release-agent files installed. The timer was not enabled automatically."
+    ;;
+  seal)
+    seal_runtime_inputs
+    ;;
+  bootstrap)
+    "${agent_path}" --config "${config_path}" --bootstrap
+    ;;
+  enable)
+    if [[ ! -f "${state_directory}/active.json" ]]; then
+      echo "Refusing to enable the timer before a verified bootstrap state exists. Run: $0 bootstrap" >&2
+      exit 1
+    fi
+    "${agent_path}" --config "${config_path}" --status >/dev/null
+    systemctl enable --now maerchen-release-agent.timer
+    systemctl start maerchen-release-agent.service
+    ;;
+  once)
+    "${agent_path}" --config "${config_path}" --once
+    ;;
+  *)
+    echo "Usage: $0 [install|seal|bootstrap|enable|once]" >&2
+    exit 1
+    ;;
+esac
