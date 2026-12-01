@@ -1,0 +1,31 @@
+[Unit]
+Description=AdventsMärchenland runtime watchdog
+Wants=network-online.target docker.service
+After=network-online.target docker.service maerchen-release-agent.service
+ConditionPathExists=/etc/maerchen-bot/runtime-watchdog.env
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/local/lib/maerchen-bot/runtime_watchdog.py --config /etc/maerchen-bot/runtime-watchdog.env
+TimeoutStartSec=5min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/maerchen-bot/runtime-watchdog
+StandardOutput=journal
+StandardError=journal

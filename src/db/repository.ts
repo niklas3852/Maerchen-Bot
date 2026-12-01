@@ -58,7 +58,7 @@ type AttachmentRow = {
 type OutboxRow = {
   id: string;
   type: JobType;
-  submission_id: string;
+  submission_id: string | null;
   attempts: number;
   payload: Record<string, unknown>;
 };
@@ -66,7 +66,7 @@ type OutboxRow = {
 export interface ClaimedJob {
   id: string;
   type: JobType;
-  submissionId: string;
+  submissionId: string | null;
   attempts: number;
   payload: Record<string, unknown>;
 }
@@ -106,6 +106,13 @@ const submissionColumns = [
 ].join(', ');
 
 export const maximumOutboxJobAttempts = 8;
+
+export type AdminNotification = {
+  event: string;
+  severity: 'INFO' | 'WARNING' | 'CRITICAL';
+  message: string;
+  dedupeKey: string;
+};
 
 function submissionFromRow(row: SubmissionRow): Submission {
   return {
@@ -291,6 +298,27 @@ export class SubmissionRepository {
     );
   }
 
+  /**
+   * Persist an operations notification before Discord delivery.  This is kept
+   * separate from a submission so host-side monitors can report safely even
+   * when no user submission exists.
+   */
+  async enqueueAdminNotification(notification: AdminNotification): Promise<void> {
+    if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(notification.event)) {
+      throw new Error('admin notification event is invalid');
+    }
+    if (!['INFO', 'WARNING', 'CRITICAL'].includes(notification.severity)) {
+      throw new Error('admin notification severity is invalid');
+    }
+    if (!notification.dedupeKey || notification.dedupeKey.length > 180 || notification.message.length > 1_800) {
+      throw new Error('admin notification payload is invalid');
+    }
+    await this.database.pool.query(
+      "INSERT INTO outbox_jobs (id, type, submission_id, dedupe_key, payload) VALUES ($1, 'NOTIFY_ADMIN', NULL, $2, $3::jsonb) ON CONFLICT (dedupe_key) DO NOTHING",
+      [randomUUID(), notification.dedupeKey, JSON.stringify({ event: notification.event, severity: notification.severity, message: notification.message })]
+    );
+  }
+
   async failJob(job: ClaimedJob, error: string): Promise<'RETRY' | 'DEAD'> {
     const delaySeconds = Math.min(3600, Math.max(5, 2 ** Math.min(job.attempts, 10)));
     const status = job.attempts >= maximumOutboxJobAttempts ? 'DEAD' : 'RETRY';
@@ -299,7 +327,7 @@ export class SubmissionRepository {
         "UPDATE outbox_jobs SET status = $1::outbox_status, locked_by = NULL, locked_until = NULL, run_at = CASE WHEN $1 = 'RETRY' THEN NOW() + ($2 * INTERVAL '1 second') ELSE run_at END, last_error = $3, updated_at = NOW() WHERE id = $4 AND status = 'PROCESSING'",
         [status, delaySeconds, error.slice(0, 1_000), job.id]
       );
-      if (updated.rowCount !== 1 || status !== 'DEAD' || job.type !== 'PUBLISH_SUBMISSION') {
+      if (updated.rowCount !== 1 || status !== 'DEAD' || job.type !== 'PUBLISH_SUBMISSION' || !job.submissionId) {
         return;
       }
       await client.query(
