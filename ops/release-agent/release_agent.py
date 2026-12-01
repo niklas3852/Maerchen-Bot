@@ -189,10 +189,32 @@ def require_secure_regular_file(path: Path, description: str) -> None:
         raise AgentError(f"Missing {description}: {path}") from error
     if not stat.S_ISREG(file_status.st_mode) or stat.S_ISLNK(file_status.st_mode):
         raise AgentError(f"{description} must be a regular file: {path}")
-    if file_status.st_uid != 0:
-        raise AgentError(f"{description} must be owned by root: {path}")
+    if file_status.st_uid != 0 or file_status.st_gid != 0:
+        raise AgentError(f"{description} must be owned by root:root: {path}")
     if file_status.st_mode & 0o077:
         raise AgentError(f"{description} must not be group- or world-readable: {path}")
+
+
+def require_container_secret_file(path: Path, description: str) -> None:
+    """Accept only root-owned secret files with the narrow ACL read mask.
+
+    Docker Compose bind-mounts file-backed secrets and preserves host file
+    permissions. The bot, portal and PostgreSQL intentionally run as different
+    non-root UIDs, so their explicitly named POSIX ACL entries cause Linux to
+    expose a group read mask (0640). The owning group remains root and the
+    sealed parent directory is 0700, so the regular deploy user cannot read it.
+    """
+
+    try:
+        file_status = path.lstat()
+    except OSError as error:
+        raise AgentError(f"Missing {description}: {path}") from error
+    if not stat.S_ISREG(file_status.st_mode) or stat.S_ISLNK(file_status.st_mode):
+        raise AgentError(f"{description} must be a regular file: {path}")
+    if file_status.st_uid != 0 or file_status.st_gid != 0:
+        raise AgentError(f"{description} must be owned by root:root: {path}")
+    if stat.S_IMODE(file_status.st_mode) not in {0o600, 0o640}:
+        raise AgentError(f"{description} has unsafe permissions: {path}")
 
 
 def require_root_owned_file(path: Path, description: str) -> None:
@@ -213,8 +235,8 @@ def require_secure_directory(path: Path, description: str) -> None:
         raise AgentError(f"Missing {description}: {path}") from error
     if not stat.S_ISDIR(directory_status.st_mode) or stat.S_ISLNK(directory_status.st_mode):
         raise AgentError(f"{description} must be a directory: {path}")
-    if directory_status.st_uid != 0:
-        raise AgentError(f"{description} must be owned by root: {path}")
+    if directory_status.st_uid != 0 or directory_status.st_gid != 0:
+        raise AgentError(f"{description} must be owned by root:root: {path}")
     if directory_status.st_mode & 0o077:
         raise AgentError(f"{description} must not be accessible by group or others: {path}")
 
@@ -280,7 +302,7 @@ def load_settings(config_path: Path) -> Settings:
     require_secure_regular_file(settings.production_env_file, "sealed production environment")
     require_secure_directory(settings.secrets_directory, "sealed production secrets directory")
     for secret_name in REQUIRED_SECRET_FILENAMES:
-        require_secure_regular_file(settings.secrets_directory / secret_name, f"sealed production secret {secret_name}")
+        require_container_secret_file(settings.secrets_directory / secret_name, f"sealed production secret {secret_name}")
     require_root_owned_file(settings.compose_file, "installed production Compose file")
     require_root_owned_file(settings.caddyfile, "installed Caddyfile")
     return settings

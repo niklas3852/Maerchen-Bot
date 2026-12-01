@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import stat
 import sys
 import tempfile
 import unittest
@@ -353,6 +354,16 @@ class StateAndRollbackTests(unittest.TestCase):
             directory_path.chmod(0o755)
             with self.assertRaises(release_agent.AgentError):
                 release_agent.require_secure_directory(directory_path, "test directory")
+
+    def test_container_secret_guard_accepts_only_the_root_acl_permission_mask(self):
+        root_acl_secret = mock.Mock(st_mode=stat.S_IFREG | 0o640, st_uid=0, st_gid=0)
+        with mock.patch.object(Path, "lstat", return_value=root_acl_secret):
+            release_agent.require_container_secret_file(Path("/sealed/secret"), "test secret")
+
+        insecure_secret = mock.Mock(st_mode=stat.S_IFREG | 0o644, st_uid=0, st_gid=0)
+        with mock.patch.object(Path, "lstat", return_value=insecure_secret):
+            with self.assertRaises(release_agent.AgentError):
+                release_agent.require_container_secret_file(Path("/sealed/secret"), "test secret")
 
 
 if __name__ == "__main__":

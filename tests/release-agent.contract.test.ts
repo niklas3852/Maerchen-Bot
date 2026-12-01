@@ -20,6 +20,7 @@ describe('pull-based production release agent contract', () => {
     expect(agent).toContain('sealed production environment');
     expect(agent).toContain('sealed production secrets directory');
     expect(agent).toContain('require_secure_directory');
+    expect(agent).toContain('require_container_secret_file');
     expect(agent).toContain('ghcr.io');
     expect(agent).not.toContain('shell=True');
   });
@@ -56,7 +57,9 @@ describe('pull-based production release agent contract', () => {
     expect(installer).toContain('The timer was not enabled automatically.');
     expect(installer).toContain('Refusing to enable the timer before a verified bootstrap state exists.');
     expect(installer).toContain('seal_runtime_inputs');
-    expect(installer).toContain('Sealed root-only production environment and secrets');
+    expect(installer).toContain('Sealed root-only production environment and ACL-restricted secrets');
+    expect(installer).toContain('grant_container_secret_read_access');
+    expect(installer).toContain('setfacl -m');
     expect(installer).toContain('flock -n 9');
     expect(installer).toContain('Wait for it to finish before updating host files.');
     expect(statSync(resolve(process.cwd(), 'ops/release-agent/install-release-agent.sh')).mode & 0o111).not.toBe(0);

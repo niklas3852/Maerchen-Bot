@@ -13,6 +13,10 @@ benötigt weder eine GitHub-SSH-Verbindung noch einen zusätzlichen offenen Port
   alle acht Secret-Dateien in `/etc/maerchen-bot/release-agent/`. Der Root-Agent
   liest nie aus der deploy-schreibbaren Arbeitskopie unter `/srv/maerchen-bot/`
   oder aus der bisherigen deploy-eigenen `production.env`.
+- Die versiegelte Secret-Ablage ist `root:root` und `0700`. Für jede einzelne
+  Datei gewährt eine schmale POSIX-ACL ausschließlich dem benötigten
+  nicht-root Container-UID Leserechte; der normale `deploy`-Benutzer kann sie
+  weder auflisten noch lesen.
 - Das einzige zusätzliche Geheimnis ist ein **neuer**, separater klassischer
   GitHub-PAT mit ausschließlich `read:packages`. Er darf weder `repo`,
   `workflow`, `write:packages` noch `delete:packages` besitzen.

@@ -18,6 +18,12 @@ sealed_environment_path="${sealed_input_directory}/production.env"
 sealed_secrets_directory="${sealed_input_directory}/secrets"
 runtime_directory="/run/maerchen-bot-release-agent"
 release_lock_path="${runtime_directory}/release-agent.lock"
+# These UIDs are pinned by the production Dockerfiles and PostgreSQL image.
+# File-backed Compose secrets preserve host permissions, so named POSIX ACLs
+# grant only the respective non-root container process read access.
+bot_runtime_uid=10001
+portal_runtime_uid=65532
+postgres_runtime_uid=999
 required_secret_names=(
   database_url
   discord_token
@@ -54,18 +60,52 @@ seal_file() {
   chmod 0600 "${destination_path}"
 }
 
+grant_container_secret_read_access() {
+  local secret_name="$1"
+  local secret_path="$2"
+
+  # Reset any previous extended ACL before applying the exact allowlist.
+  setfacl -b "${secret_path}"
+  case "${secret_name}" in
+    database_url|s3_access_key_id|s3_secret_access_key)
+      setfacl -m "u:${bot_runtime_uid}:r--,u:${portal_runtime_uid}:r--" "${secret_path}"
+      ;;
+    discord_token|interaction_signing_secret)
+      setfacl -m "u:${bot_runtime_uid}:r--" "${secret_path}"
+      ;;
+    discord_oauth_client_secret|portal_session_signing_secret)
+      setfacl -m "u:${portal_runtime_uid}:r--" "${secret_path}"
+      ;;
+    postgres_password)
+      setfacl -m "u:${postgres_runtime_uid}:r--" "${secret_path}"
+      ;;
+    *)
+      echo "No container ACL allowlist exists for secret: ${secret_name}" >&2
+      exit 1
+      ;;
+  esac
+}
+
 seal_runtime_inputs() {
+  local secret_name secret_path
+
   if [[ ! -d "${source_secrets_directory}" || -L "${source_secrets_directory}" ]]; then
     echo "Expected a real production secrets directory: ${source_secrets_directory}" >&2
+    exit 1
+  fi
+  if ! command -v setfacl >/dev/null 2>&1; then
+    echo "setfacl is required to grant the non-root containers access to sealed secrets." >&2
     exit 1
   fi
 
   install -d -o root -g root -m 0700 "${sealed_input_directory}" "${sealed_secrets_directory}"
   seal_file "${source_environment_path}" "${sealed_environment_path}"
   for secret_name in "${required_secret_names[@]}"; do
-    seal_file "${source_secrets_directory}/${secret_name}" "${sealed_secrets_directory}/${secret_name}"
+    secret_path="${sealed_secrets_directory}/${secret_name}"
+    seal_file "${source_secrets_directory}/${secret_name}" "${secret_path}"
+    grant_container_secret_read_access "${secret_name}" "${secret_path}"
   done
-  echo "Sealed root-only production environment and secrets for the release agent."
+  echo "Sealed root-only production environment and ACL-restricted secrets for the release agent."
 }
 
 # A host-file update must never overwrite the running coordinator. The agent
