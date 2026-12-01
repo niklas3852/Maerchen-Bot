@@ -1,0 +1,58 @@
+name: External production availability
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+# The only secret is the private operations-channel webhook. This workflow has
+# no server credential and never accesses application secrets.
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: external-production-availability
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OPERATIONS_WEBHOOK_URL: ${{ secrets.OPERATIONS_WEBHOOK_URL }}
+      STATE_NAME: ADVENTSSPECIAL_AVAILABILITY
+      URL: https://adventsspecial.de/
+      MARKER: Marmeladenoma
+    steps:
+      - name: Check public HTTPS endpoint and notify on state change
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$OPERATIONS_WEBHOOK_URL" ]; then
+            echo "OPERATIONS_WEBHOOK_URL production secret is required." >&2
+            exit 1
+          fi
+          previous="healthy"
+          if value="$(gh api "repos/${GITHUB_REPOSITORY}/actions/variables/${STATE_NAME}" --jq .value 2>/dev/null)"; then
+            previous="$value"
+          fi
+          body=""
+          if body="$(curl --fail --silent --show-error --retry 2 --retry-all-errors --connect-timeout 10 --max-time 25 --proto '=https' --tlsv1.2 "$URL")" && [[ "$body" == *"$MARKER"* ]]; then
+            current="healthy"
+          else
+            current="outage"
+          fi
+          if [ "$current" != "$previous" ]; then
+            if [ "$current" = outage ]; then
+              content="<@406765477910544405> ⚠️ Adventsspecial ist extern nicht erreichbar. GitHub konnte ${URL} nicht mit gültigem HTTPS und Portal-Marker prüfen."
+            else
+              content="✅ Adventsspecial ist extern wieder erreichbar und die HTTPS-Prüfung ist erfolgreich."
+            fi
+            curl --fail --silent --show-error --max-time 15 -H 'Content-Type: application/json' --data "$(jq -nc --arg content "$content" '{content:$content,allowed_mentions:{users:["406765477910544405"]}}')" "$OPERATIONS_WEBHOOK_URL" >/dev/null
+          fi
+          if gh api --method PATCH "repos/${GITHUB_REPOSITORY}/actions/variables/${STATE_NAME}" -f name="$STATE_NAME" -f value="$current" >/dev/null 2>&1; then
+            exit 0
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/actions/variables" -f name="$STATE_NAME" -f value="$current" >/dev/null

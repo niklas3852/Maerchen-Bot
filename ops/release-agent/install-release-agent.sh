@@ -7,8 +7,10 @@ if [[ ${EUID} -ne 0 ]]; then
 fi
 
 source_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+watchdog_source_directory="$(cd "${source_directory}/../runtime-watchdog" && pwd)"
 install_root="/usr/local/lib/maerchen-bot"
 config_path="/etc/maerchen-bot/release-agent.env"
+watchdog_config_path="/etc/maerchen-bot/runtime-watchdog.env"
 state_directory="/var/lib/maerchen-bot/release-agent"
 agent_path="${install_root}/release_agent.py"
 source_environment_path="/etc/maerchen-bot/production.env"
@@ -127,11 +129,18 @@ install -m 0644 -o root -g root "${source_directory}/compose.release.yaml" "${in
 install -m 0644 -o root -g root "${source_directory}/Caddyfile" "${install_root}/Caddyfile"
 install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.service" /etc/systemd/system/maerchen-release-agent.service
 install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.timer" /etc/systemd/system/maerchen-release-agent.timer
+install -m 0755 -o root -g root "${watchdog_source_directory}/runtime_watchdog.py" "${install_root}/runtime_watchdog.py"
+install -m 0644 -o root -g root "${watchdog_source_directory}/maerchen-runtime-watchdog.service" /etc/systemd/system/maerchen-runtime-watchdog.service
+install -m 0644 -o root -g root "${watchdog_source_directory}/maerchen-runtime-watchdog.timer" /etc/systemd/system/maerchen-runtime-watchdog.timer
 ln -sfn "${agent_path}" /usr/local/sbin/maerchen-release-agent
 
 if [[ ! -e "${config_path}" ]]; then
   install -m 0600 -o root -g root "${source_directory}/release-agent.env.example" "${config_path}"
   echo "Created ${config_path}. Create the separate root-only GHCR read token file before enabling the timer." >&2
+fi
+if [[ ! -e "${watchdog_config_path}" ]]; then
+  install -m 0600 -o root -g root "${watchdog_source_directory}/runtime-watchdog.env.example" "${watchdog_config_path}"
+  echo "Created ${watchdog_config_path}. The watchdog remains disabled until its explicit enable command." >&2
 fi
 
 systemctl daemon-reload
@@ -156,11 +165,22 @@ case "${1:-install}" in
     systemctl enable --now maerchen-release-agent.timer
     systemctl start maerchen-release-agent.service
     ;;
+  watchdog-once)
+    "${install_root}/runtime_watchdog.py" --config "${watchdog_config_path}"
+    ;;
+  enable-watchdog)
+    if [[ ! -f "${state_directory}/active.json" ]]; then
+      echo "Refusing to enable the watchdog before a verified active release exists." >&2
+      exit 1
+    fi
+    systemctl enable --now maerchen-runtime-watchdog.timer
+    systemctl start maerchen-runtime-watchdog.service
+    ;;
   once)
     "${agent_path}" --config "${config_path}" --once
     ;;
   *)
-    echo "Usage: $0 [install|seal|bootstrap|enable|once]" >&2
+    echo "Usage: $0 [install|seal|bootstrap|enable|once|watchdog-once|enable-watchdog]" >&2
     exit 1
     ;;
 esac

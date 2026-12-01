@@ -814,6 +814,24 @@ class ReleaseAgent:
             timeout=60,
         )
 
+    def emit_admin_notification(self, state: ReleaseState, event: str, severity: str, message: str, dedupe_key: str) -> None:
+        """Queue an operations DM without allowing notification failure to affect rollout safety."""
+        try:
+            self.run_command(
+                self.compose_command(
+                    state.images,
+                    "run", "--rm", "--no-deps", "--pull", "never", "bot", "node", "dist/ops/notify-admin.js",
+                    "--event", event, "--severity", severity, "--message", message[:1500], "--dedupe-key", dedupe_key,
+                ),
+                environment=self.compose_environment(state.images),
+                timeout=90,
+            )
+        except AgentError as error:
+            # The first Phase-4 deployment intentionally runs from an older
+            # active image which does not yet contain the notifier. A missing
+            # alert must never make a healthy release unsafe.
+            LOGGER.warning("could not enqueue operations notification %s: %s", event, error)
+
     def create_checkpoint(self, images: Mapping[str, str], release_id: str) -> Path:
         safe_release_id = state_filename(release_id).removesuffix(".json")
         checkpoint_name = f"checkpoint-{utc_now().replace(':', '').replace('-', '')}-{safe_release_id}.dump"
@@ -932,6 +950,7 @@ class ReleaseAgent:
             changed_services = self.rollout_services(candidate)
             self.verify_healthy(candidate.images)
             self.finish_success(old, candidate)
+            self.emit_admin_notification(candidate, "DEPLOYMENT_SUCCEEDED", "INFO", f"Release {candidate.release_id} is healthy and active.", f"release:{candidate.release_id}:succeeded")
             LOGGER.info("release %s is healthy and active", candidate.release_id)
         except RolloutError as error:
             changed_services = error.changed_services
@@ -943,6 +962,7 @@ class ReleaseAgent:
                 rollback_succeeded = False
                 LOGGER.critical("release %s failed and rollback also failed", candidate.release_id)
             self.record_failure(candidate.release_id, error, rollback_succeeded)
+            self.emit_admin_notification(candidate, "DEPLOYMENT_FAILED", "CRITICAL", f"Release {candidate.release_id} failed; rollback completed: {rollback_succeeded}.", f"release:{candidate.release_id}:failed")
             raise
         except AgentError as error:
             if changed_services:
@@ -952,6 +972,7 @@ class ReleaseAgent:
                 except AgentError:
                     rollback_succeeded = False
             self.record_failure(candidate.release_id, error, rollback_succeeded)
+            self.emit_admin_notification(candidate, "DEPLOYMENT_FAILED", "CRITICAL", f"Release {candidate.release_id} failed before activation; rollback completed: {rollback_succeeded}.", f"release:{candidate.release_id}:failed")
             raise
 
     def active_state_or_error(self) -> ReleaseState:
@@ -1015,6 +1036,7 @@ class ReleaseAgent:
             return
         self.verify_healthy(active.images)
         LOGGER.info("starting release %s from verified active release %s", candidate.release_id, active.release_id)
+        self.emit_admin_notification(active, "DEPLOYMENT_STARTED", "INFO", f"Starting verified release {candidate.release_id} from {active.release_id}.", f"release:{candidate.release_id}:started")
         self.deploy_candidate(candidate, active)
 
     def known_release(self, release_id: str) -> ReleaseState:

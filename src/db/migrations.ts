@@ -150,5 +150,15 @@ export const migrations: Migration[] = [
       'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
       "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_SUBMITTED', 'NOTIFY_REJECTION', 'PURGE_CANCELLED_CONTENT', 'DELETE_STORAGE_OBJECTS'));"
     ].join('\n')
+  },
+  {
+    // Operations events have no associated submission.  This is an expand-only
+    // migration: older workers simply never claim the new job type.
+    id: '013_durable_admin_notifications',
+    sql: [
+      'ALTER TABLE outbox_jobs ALTER COLUMN submission_id DROP NOT NULL;',
+      'ALTER TABLE outbox_jobs DROP CONSTRAINT outbox_jobs_type_check;',
+      "ALTER TABLE outbox_jobs ADD CONSTRAINT outbox_jobs_type_check CHECK (type IN ('SEND_MODERATION_CARD', 'PUBLISH_SUBMISSION', 'NOTIFY_SUBMITTED', 'NOTIFY_REJECTION', 'NOTIFY_ADMIN', 'PURGE_CANCELLED_CONTENT', 'DELETE_STORAGE_OBJECTS'));"
+    ].join('\n')
   }
 ];

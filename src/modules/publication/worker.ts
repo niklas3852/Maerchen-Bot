@@ -76,6 +76,7 @@ export class PublicationWorker {
     private readonly config: Pick<
       AppConfig,
       | 'discordToken'
+      | 'adminUserId'
       | 'moderationChannelId'
       | 'publicChannelId'
       | 'interactionSigningSecret'
@@ -128,7 +129,7 @@ export class PublicationWorker {
             // A malformed legacy record must never turn into an endless retry
             // loop. New portal writes cannot reach this branch because API and
             // database-transaction checks enforce the same policy first.
-            if (job.type === 'PUBLISH_SUBMISSION') {
+            if (job.type === 'PUBLISH_SUBMISSION' && job.submissionId) {
               await this.repository.markPublicationFailure(job.submissionId, message);
             }
             await this.repository.completeJob(job.id);
@@ -188,6 +189,13 @@ export class PublicationWorker {
   }
 
   private async dispatch(job: ClaimedJob): Promise<void> {
+    if (job.type === 'NOTIFY_ADMIN') {
+      await this.notifyAdministrator(job.payload);
+      return;
+    }
+    if (!job.submissionId) {
+      throw new Error('submission outbox job is missing its submission ID');
+    }
     if (job.type === 'SEND_MODERATION_CARD') {
       await this.sendModerationCard(job.submissionId);
       return;
@@ -209,6 +217,20 @@ export class PublicationWorker {
       return;
     }
     await this.deleteStorageObjects(job.payload);
+  }
+
+  private async notifyAdministrator(payload: Record<string, unknown>): Promise<void> {
+    const event = payload.event;
+    const severity = payload.severity;
+    const message = payload.message;
+    if (typeof event !== 'string' || typeof severity !== 'string' || typeof message !== 'string' || !this.config.adminUserId) {
+      throw new Error('admin notification job has an invalid payload or administrator configuration');
+    }
+    const administrator = await this.client.users.fetch(this.config.adminUserId);
+    await administrator.send({
+      content: notificationContent(`**[${severity}] ${event}**\n${message}`),
+      allowedMentions: { parse: [] }
+    });
   }
 
   private async sendModerationCard(submissionId: string): Promise<void> {

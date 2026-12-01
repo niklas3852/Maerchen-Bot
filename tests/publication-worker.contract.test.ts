@@ -88,6 +88,7 @@ function workerHarness(initial: SubmissionDetail, options: { publicPages?: Exist
   const worker = new PublicationWorker(
     {
       discordToken: 'test-token',
+      adminUserId: 'operations-admin',
       moderationChannelId: 'moderation-channel',
       publicChannelId: 'public-channel',
       interactionSigningSecret: 'baseline-contract-signing-secret',
@@ -210,7 +211,7 @@ describe('PublicationWorker-Vertrag', () => {
     const repository = {} as SubmissionRepository;
     const worker = new PublicationWorker(
       {
-        discordToken: 'test-token', moderationChannelId: 'moderation-channel', publicChannelId: 'public-channel', interactionSigningSecret: 'baseline-contract-signing-secret', maxDraftAgeHours: 48, expiredRetentionDays: 7, rejectedRetentionDays: 30
+        discordToken: 'test-token', adminUserId: 'operations-admin', moderationChannelId: 'moderation-channel', publicChannelId: 'public-channel', interactionSigningSecret: 'baseline-contract-signing-secret', maxDraftAgeHours: 48, expiredRetentionDays: 7, rejectedRetentionDays: 30
       },
       repository,
       storage,
@@ -234,6 +235,14 @@ describe('PublicationWorker-Vertrag', () => {
     expect(harness.directMessages).toEqual([
       expect.objectContaining({ content: expect.stringContaining('Dieses Mal wird sie leider nicht veröffentlicht') })
     ]);
+  });
+
+  it('stellt dauerhafte Betriebswarnungen nur an den Administrator zu', async () => {
+    const harness = workerHarness(detailWith({ status: 'IN_REVIEW' }));
+    await harness.dispatch({ ...job('NOTIFY_ADMIN'), submissionId: null, payload: { event: 'SERVICE_UNHEALTHY', severity: 'CRITICAL', message: 'bot is unhealthy' } });
+    expect(harness.directMessages).toEqual([expect.objectContaining({ content: expect.stringContaining('SERVICE_UNHEALTHY') })]);
+    expect(harness.moderationMessages).toHaveLength(0);
+    expect(harness.publicMessages).toHaveLength(0);
   });
 
   it('verarbeitet eine Portal-Einsendung durch Moderation, Veröffentlichung und Statusmeldung', async () => {
