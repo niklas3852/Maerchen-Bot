@@ -820,7 +820,10 @@ class ReleaseAgent:
             self.run_command(
                 self.compose_command(
                     state.images,
-                    "run", "--rm", "--no-deps", "--pull", "never", "bot", "node", "dist/ops/notify-admin.js",
+                    # The immutable bot image already has /usr/bin/node as its
+                    # entrypoint. Passing only the script avoids invoking it as
+                    # `node node …`, which resolves a nonexistent /app/node.
+                    "run", "--rm", "--no-deps", "--pull", "never", "bot", "dist/ops/notify-admin.js",
                     "--event", event, "--severity", severity, "--message", message[:1500], "--dedupe-key", dedupe_key,
                 ),
                 environment=self.compose_environment(state.images),

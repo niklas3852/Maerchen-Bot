@@ -22,6 +22,8 @@ describe('Phase-4-Observability-Vertrag', () => {
     expect(watchdog).toContain('APPLICATION_SERVICES');
     expect(watchdog).toContain('"--no-build"');
     expect(watchdog).toContain('"--pull", "never"');
+    expect(watchdog).toContain('"bot", "dist/ops/notify-admin.js"');
+    expect(watchdog).not.toContain('"bot", "node", "dist/ops/notify-admin.js"');
     expect(watchdog).not.toContain('volume rm');
     expect(watchdog).not.toContain('system prune');
     expect(installer).toContain('enable-watchdog');
