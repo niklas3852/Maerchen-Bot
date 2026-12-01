@@ -41,6 +41,11 @@ def main() -> int:
             time.sleep(2)
         else: raise RuntimeError('disposable PostgreSQL did not become ready')
         run('docker', 'cp', str(dump), f'{name}:/tmp/checkpoint.dump')
+        # Production dumps retain object ownership for the application role.
+        # A freshly started disposable PostgreSQL container only has postgres,
+        # so create an inert counterpart before restoring the dump.  This is
+        # confined to the temporary drill container and is removed in finally.
+        run('docker', 'exec', name, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'postgres', '-c', 'CREATE ROLE maerchen NOLOGIN')
         run('docker', 'exec', name, 'pg_restore', '-U', 'postgres', '-d', 'postgres', '--clean', '--if-exists', '/tmp/checkpoint.dump')
         tables = run('docker', 'exec', name, 'psql', '-U', 'postgres', '-d', 'postgres', '-At', '-c', "SELECT COUNT(*) FROM pg_tables WHERE schemaname = 'public'", capture=True)
         if not tables.isdigit() or int(tables) < 1: raise RuntimeError('restored database contains no public tables')
