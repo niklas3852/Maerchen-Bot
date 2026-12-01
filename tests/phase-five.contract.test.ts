@@ -16,6 +16,8 @@ describe('Phase-5 drill and runbook contract', () => {
     expect(drill).toContain("'docker', 'run', '-d', '--rm'");
     expect(drill).toContain("'docker', 'rm', '-f', name");
     expect(drill).toContain('BACKUP_DIRECTORY');
+    expect(drill).toContain("'CREATE ROLE maerchen NOLOGIN'");
+    expect(drill).toContain("'ON_ERROR_STOP=1'");
     expect(drill).not.toContain('docker compose');
     expect(statSync(resolve(process.cwd(), 'ops/drills/verify_restore.py')).mode & 0o111).not.toBe(0);
   });
