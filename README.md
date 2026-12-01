@@ -2,7 +2,7 @@
 
 ![](https://t4.ftcdn.net/jpg/05/24/99/33/360_F_524993392_tR3RoTlHTdPYcFJgTydzFdHPjzrW8Gev.jpg)
 
-AdventsMärchenland nimmt Beiträge ausschließlich über das persönliche Web-Portal entgegen. Discord dient danach nur noch der Moderation, Veröffentlichung und verlässlichen Statusbenachrichtigung.
+AdventsMärchenland nimmt Beiträge ausschließlich über das persönliche Web-Portal entgegen. Discord dient der Moderation, Veröffentlichung und verlässlichen Statusbenachrichtigung.
 
 Der Discord-Bot ist bewusst kein Chatbot: Er liest keine Direktnachrichten, stellt keine Slash-Commands bereit und verarbeitet keine Benutzer-Buttons, Modals oder Texte. Die einzigen interaktiven Discord-Elemente sind die signierten Annehmen-/Ablehnen-Buttons im festgelegten Moderationskanal.
 
@@ -14,13 +14,13 @@ Der Discord-Bot ist bewusst kein Chatbot: Er liest keine Direktnachrichten, stel
 4. Bei Annahme veröffentlicht der Worker den Beitrag im öffentlichen Channel und informiert die einsendende Person per Discord-DM.
 5. Bei Ablehnung erhält die einsendende Person ausschließlich eine freundliche Discord-DM.
 
-Nach der Empfangsbestätigung gibt es absichtlich keinen weiteren Dialog mit dem Bot. Antworten auf diese DMs, Nachrichten an den Bot sowie alte interaktive Nachrichten werden ignoriert.
+Nach der Empfangsbestätigung gibt es absichtlich keinen weiteren Dialog mit dem Bot. Antworten auf diese DMs, Nachrichten an den Bot sowie nicht unterstützte interaktive Nachrichten werden ignoriert.
 
 ## Architektur
 
 Das Portal ist der einzige Einsendeweg. Beim Absenden legt die Portal-API in einer Datenbanktransaktion zwei Outbox-Aufträge an: die Empfangsbestätigung (`NOTIFY_SUBMITTED`) und die Moderationskarte (`SEND_MODERATION_CARD`). Der Worker verarbeitet diese Aufträge mit Wiederholungslogik. Annahmen erzeugen einen Veröffentlichungsauftrag; Ablehnungen erzeugen einen Ablehnungsauftrag.
 
-Der Gateway-Bot benötigt ausschließlich den `Guilds`-Intent. Die privilegierten Intents `Message Content` und `Direct Messages` werden nicht verwendet. Damit kann der Bot keine eingehenden Nachrichten verarbeiten; der Worker kann weiterhin gezielt Status-DMs versenden.
+Der Gateway-Bot benötigt ausschließlich den `Guilds`-Intent. Die privilegierten Intents `Message Content` und `Direct Messages` werden nicht verwendet. Damit kann der Bot keine eingehenden Nachrichten verarbeiten; der Worker kann gezielt Status-DMs versenden.
 
 Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationskanal und Moderationsrolle gebunden. Entscheidungen, Veröffentlichungen und Bereinigungen bleiben in PostgreSQL nachvollziehbar. Anhänge liegen in einem privaten S3-kompatiblen Speicher und werden vor der Moderation durch die Portal-API geprüft. Das Portal akzeptiert ausschließlich Bilder in JPEG, PNG (auch APNG), WebP, GIF oder AVIF; PDFs, Videos und andere Dokumente werden abgewiesen.
 
@@ -45,7 +45,7 @@ docker compose --env-file config/.env.local -f compose.yaml -f compose.local.yam
 
 Der Proxy ist kein allgemeiner Forwarded-Header-Dienst: Die Portal-API vertraut `X-Forwarded-For` nur in der Produktions-Compose-Konfiguration, in der ausschließlich Caddy sie erreichen kann. Den Portal-Port niemals zusätzlich öffentlich veröffentlichen.
 
-Beim Wechsel von einer älteren Version müssen die bestehenden globalen Slash-Commands einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
+Falls globale Slash-Commands für den Bot registriert sind, müssen sie einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
 
 ~~~bash
 docker compose --env-file config/.env.local run --rm bot dist/discord/clear-commands.js
@@ -59,30 +59,30 @@ Für den mitgelieferten lokalen Silo/MinIO-Speicher bleibt `S3_SERVER_SIDE_ENCRY
 
 ## Unveränderliche Releases
 
-Ein erfolgreicher CI-Lauf für einen Push nach `main` startet getrennt davon die Release-Pipeline. Sie baut den Bot-/Worker- und Portal-Container erneut aus exakt diesem Commit, veröffentlicht sie mit dem vollständigen Git-SHA als Navigations-Tag in GHCR und erzeugt eine GitHub-Release-Datei `release-manifest.json`. Das Manifest enthält ausschließlich die beiden unveränderlichen `@sha256`-Image-Referenzen, den Commit und den CI-Zeitstempel. `latest` und `main` sind niemals Quelle eines Phase-2-Release-Manifests.
+Ein erfolgreicher CI-Lauf für einen Push nach `main` startet getrennt davon die Release-Pipeline. Sie baut den Bot-/Worker- und Portal-Container erneut aus exakt diesem Commit, veröffentlicht sie mit dem vollständigen Git-SHA als Navigations-Tag in GHCR und erzeugt eine GitHub-Release-Datei `release-manifest.json`. Das Manifest enthält ausschließlich die beiden unveränderlichen `@sha256`-Image-Referenzen, den Commit und den CI-Zeitstempel. `latest` und `main` sind niemals Quelle eines Release-Manifests.
 
-Die Pipeline akzeptiert ausschließlich erfolgreiche CI-Läufe aus diesem Repository und von `main`; Pull Requests, Forks und Produktionszugangsdaten erhalten keine Veröffentlichungsrechte. Die Container tragen außerdem den Quell-Repository- und Commit-Label, damit GHCR sie mit diesem Repository verknüpft. Die Pakete bleiben bei der ersten Veröffentlichung absichtlich privat – die spätere Pull-basierte Server-Automatisierung erhält in Phase 3 bei Bedarf nur ein separates, lokal gespeichertes Leserecht.
+Die Pipeline akzeptiert ausschließlich erfolgreiche CI-Läufe aus diesem Repository und von `main`; Pull Requests, Forks und Produktionszugangsdaten erhalten keine Veröffentlichungsrechte. Die Container tragen außerdem den Quell-Repository- und Commit-Label, damit GHCR sie mit diesem Repository verknüpft. Die Pakete bleiben bei der ersten Veröffentlichung absichtlich privat – die Pull-basierte Server-Automatisierung erhält bei Bedarf nur ein separates, lokal gespeichertes Leserecht.
 
-Die GitHub-Pipeline erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen als `pending` markierten Eignungs-Eintrag. Der Eintrag bedeutet bewusst nur, dass CI den Release freigegeben hat: Der serverseitige Agent führt die tatsächliche Aktivierung aus und speichert deren Zustand lokal. Dadurch benötigt GitHub keinen SSH-, Docker- oder sonstigen Schreibzugriff auf die Produktion.
+Die GitHub-Pipeline erzeugt zu jedem validierten Commit einen präzisen Release-Kandidaten und einen als `pending` markierten Eignungs-Eintrag. Der Eintrag bedeutet bewusst nur, dass CI den Release freigegeben hat: Der serverseitige Aktualisierungsdienst führt die tatsächliche Aktivierung aus und speichert deren Zustand lokal. Dadurch benötigt GitHub keinen SSH-, Docker- oder sonstigen Schreibzugriff auf die Produktion.
 
-Nach jeder Veröffentlichung protokolliert die Pipeline die Zahl getaggter und ungetaggter GHCR-Manifeste, löscht aber noch nichts. Ein Build-Index kann ungetaggte Plattform- oder Provenance-Manifeste referenzieren; ihre Löschung könnte selbst bei erhaltenem SHA-Tag einen späteren Pull beschädigen. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden durch Phase 2 niemals gelöscht. Eine zustandsbewusste Bereinigung folgt erst, wenn Phase 3 den aktiven und den Rollback-Stand auf dem Server protokolliert.
+Nach jeder Veröffentlichung protokolliert die Pipeline die Zahl getaggter und ungetaggter GHCR-Manifeste, löscht aber keine Manifeste. Ein Build-Index kann ungetaggte Plattform- oder Provenance-Manifeste referenzieren; ihre Löschung könnte selbst bei erhaltenem SHA-Tag einen späteren Pull beschädigen. SHA-getaggte Releases – und damit mögliche aktive oder Rollback-Digests – werden durch die Pipeline niemals gelöscht. Eine zustandsbewusste Bereinigung setzt die Kenntnis des aktiven und des Rollback-Stands auf dem Server voraus.
 
 ## Pull-basierte Produktiv-Aktivierung
 
-Der Phase-3-Agent ist ein root-eigener systemd-One-Shot mit einem einminütigen Timer. Er ruft ausschließlich ausgehend HTTPS zu GitHub auf, akzeptiert nur ein exakt zum GitHub-Release passendes Manifest mit zwei `@sha256`-Image-Referenzen und zieht beide Images vor einem Containerwechsel. GitHub erhält dabei keinen eingehenden SSH- oder Docker-Zugang zum Server.
+Der Aktualisierungsdienst ist ein root-eigener systemd-One-Shot mit einem einminütigen Timer. Er ruft ausschließlich ausgehend HTTPS zu GitHub auf, akzeptiert nur ein exakt zum GitHub-Release passendes Manifest mit zwei `@sha256`-Image-Referenzen und zieht beide Images vor einem Containerwechsel. GitHub erhält dabei keinen eingehenden SSH- oder Docker-Zugang zum Server.
 
-Der Agent nutzt eine separat installierte, root-eigene Compose-Datei ohne `build`-Direktiven. Beim Bootstrap versiegt er zudem die Produktionsumgebung und alle Secret-Dateien als root-eigene Momentaufnahme, damit ein Root-Timer nicht aus deploy-schreibbaren Pfaden liest. Vor Migrationen erstellt er einen lokalen PostgreSQL-Checkpoint, führt die Migration bei noch laufenden alten Diensten aus, ersetzt anschließend Portal, Bot und Worker nacheinander und prüft Container-Readiness, Portal-Health, Caddy und die öffentliche HTTPS-Seite. Bei einem Fehler nach einem Dienstwechsel stellt er ausschließlich einen bekannten vorherigen Bildstand wieder her; Volumes, Tabellen und Object-Storage-Inhalte werden nie entfernt. Der genaue Bootstrap-, Status- und Rollback-Ablauf steht in [ops/release-agent/README.md](ops/release-agent/README.md).
+Der Aktualisierungsdienst nutzt eine separat installierte, root-eigene Compose-Datei ohne `build`-Direktiven. Beim Bootstrap versiegt er zudem die Produktionsumgebung und alle Secret-Dateien als root-eigene Momentaufnahme, damit ein Root-Timer nicht aus deploy-schreibbaren Pfaden liest. Vor Migrationen erstellt er einen lokalen PostgreSQL-Checkpoint, führt die Migration bei noch laufenden alten Diensten aus, ersetzt anschließend Portal, Bot und Worker nacheinander und prüft Container-Readiness, Portal-Health, Caddy und die öffentliche HTTPS-Seite. Bei einem Fehler nach einem Dienstwechsel stellt er ausschließlich einen bekannten vorherigen Bildstand wieder her; Volumes, Tabellen und Object-Storage-Inhalte werden nie entfernt. Der genaue Bootstrap-, Status- und Rollback-Ablauf steht in [ops/release-agent/README.md](ops/release-agent/README.md).
 
 Automatisch aktualisiert werden ausschließlich die getesteten Anwendungsimages
 (Portal inklusive Webseite, Bot, Worker und Migrationen). Root-nahe Host-Dateien
-wie der Agent selbst, seine Compose-Datei, Caddy, systemd-Units sowie die
+wie der Aktualisierungsdienst selbst, seine Compose-Datei, Caddy, systemd-Units sowie die
 versiegelte Umgebung und Secrets bleiben absichtlich ein überprüfter lokaler
 Administrationsschritt. Diese Grenze verhindert, dass ein Repository- oder
 CI-Zugang allein Root-Verhalten auf dem Server verändern kann.
 
 ## Überwachung und Wiederherstellung
 
-Phase 4 ergänzt einen root-eigenen Watchdog. Er prüft jede Minute die
+Ein root-eigener Watchdog prüft jede Minute die
 Containerzustände, Neustarts im Zeitfenster, freien Speicher, frische lokale
 PostgreSQL-Checkpoints und die öffentliche HTTPS-Seite. Nur Bot, Worker und
 Portal dürfen bei einem Fehler kontrolliert neu erzeugt werden; PostgreSQL,
@@ -95,13 +95,13 @@ Server. Dafür wird ausschließlich das GitHub-Produktions-Secret
 `OPERATIONS_WEBHOOK_URL` benötigt: ein Webhook in einen privaten
 Operations-Discord-Channel. Er meldet genau eine Störung und eine Erholung.
 
-Phase 5 enthält einen trockenen Rollback-Check, einen Restore-Test in einem
+Für den Betrieb gibt es einen trockenen Rollback-Check, einen Restore-Test in einem
 Wegwerf-PostgreSQL-Container und das kurze [Betriebs-Runbook](docs/OPERATIONS_RUNBOOK.md).
 Diese Übungen berühren weder die laufende Datenbank noch Docker-Volumes.
 
 ## Texte und Gestaltung
 
-Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/message_config.json`. Die Datei enthält nur noch Moderation, öffentliche Veröffentlichung und die drei Status-DMs (eingegangen, veröffentlicht, abgelehnt) – keine Commands, Chat-Texte oder Einsendeformulare. Platzhalter wie `{{title}}`, `{{reference}}` und `{{publicChannelId}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Dienst bewusst nicht mit einer unvollständigen Oberfläche.
+Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/message_config.json`. Die Datei enthält ausschließlich Moderation, öffentliche Veröffentlichung und die drei Status-DMs (eingegangen, veröffentlicht, abgelehnt) – keine Commands, Chat-Texte oder Einsendeformulare. Platzhalter wie `{{title}}`, `{{reference}}` und `{{publicChannelId}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Dienst bewusst nicht mit einer unvollständigen Oberfläche.
 
 Nach Änderungen an `config/message_config.json` Bot und Worker neu starten.
 
@@ -117,7 +117,7 @@ Der Worker bereinigt abgelaufene Sitzungen, OAuth-Versuche und nicht angehängte
 
 ## Vor dem Livegang
 
-Die Zugangsdaten gehören niemals ins Repository. Für diesen Betrieb werden keine zusätzlichen kostenpflichtigen Backups oder Server vorausgesetzt: Vor Migrationen erstellt der Release-Agent nur begrenzte lokale PostgreSQL-Checkpoints auf dem bestehenden Server. Diese sind ein Rückfallpunkt für einen kontrollierten Betrieb, aber kein Ersatz für eine externe Katastrophensicherung. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf gemäß [Betriebs-Runbook](docs/OPERATIONS_RUNBOOK.md).
+Die Zugangsdaten gehören niemals ins Repository. Für diesen Betrieb werden keine zusätzlichen kostenpflichtigen Backups oder Server vorausgesetzt: Vor Migrationen erstellt der Aktualisierungsdienst nur begrenzte lokale PostgreSQL-Checkpoints auf dem bestehenden Server. Diese sind ein Rückfallpunkt für einen kontrollierten Betrieb, aber kein Ersatz für eine externe Katastrophensicherung. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf gemäß [Betriebs-Runbook](docs/OPERATIONS_RUNBOOK.md).
 
 Beim Start des Bot- und Worker-Prozesses wird der Discord-Account automatisiert auf **AdventsMärchenland** synchronisiert. Die Portal-Vorschauen verwenden denselben Namen.
 
