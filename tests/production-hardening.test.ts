@@ -53,7 +53,7 @@ describe('production hardening contract', () => {
   it('keeps the documented one-time command compatible with the runtime entrypoint', () => {
     const readme = repositoryFile('README.md');
 
-    expect(readme).toContain('docker compose --env-file config/.env run --rm bot dist/discord/clear-commands.js');
+    expect(readme).toContain('docker compose --env-file config/.env.local run --rm bot dist/discord/clear-commands.js');
     expect(readme).not.toContain('run --rm bot node dist/discord/clear-commands.js');
   });
 });
