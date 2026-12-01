@@ -26,21 +26,21 @@ Moderationsbuttons sind an Einsendungs-ID, Versionsnummer, Server, Moderationska
 
 ## Betrieb mit Docker
 
-1. `config/.env.example` nach `config/.env` kopieren und die Werte ausfüllen.
-2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen.
+1. `config/.env.example` nach `config/.env.local` kopieren und nur die nicht-geheimen Werte ausfüllen.
+2. Die Dateien unter `secrets/` mit echten, nicht versionierten Zugangsdaten anlegen. Dazu gehören insbesondere Datenbank-URL, Discord-Token, OAuth-Secret, S3-Zugangsdaten, Sitzungs-Secret und PostgreSQL-Passwort.
 3. Im Discord Developer Portal den OAuth2-Login für das Portal konfigurieren. **Direktnachrichten** und **Message Content** müssen für den Bot nicht aktiviert werden. Zusätzlich `ADMIN_USER_ID` mit der numerischen Discord-ID der für den Betrieb verantwortlichen Person setzen; ohne diese Angabe startet die Produktionskonfiguration bewusst nicht.
 4. Für den öffentlichen Betrieb `CADDY_DOMAIN` und `PORTAL_DISCORD_REDIRECT_URI` auf exakt dieselbe HTTPS-Domain setzen, DNS auf den Server zeigen lassen und in Discord genau diese Callback-URL hinterlegen. Caddy übernimmt Zertifikat, TLS und die Weiterleitung an die nur intern erreichbare Portal-API.
 5. Migration, Portal, Gateway-Bot, Worker und den HTTPS-Proxy starten:
 
 ~~~bash
-docker compose --env-file config/.env run --rm migrate
-docker compose --env-file config/.env up -d --build
+docker compose --env-file config/.env.local run --rm migrate
+docker compose --env-file config/.env.local up -d --build
 ~~~
 
 Für lokale Entwicklung wird der Portal-Port bewusst nur über das lokale Compose-Override veröffentlicht:
 
 ~~~bash
-docker compose --env-file config/.env -f compose.yaml -f compose.local.yaml up --build
+docker compose --env-file config/.env.local -f compose.yaml -f compose.local.yaml up --build
 ~~~
 
 Der Proxy ist kein allgemeiner Forwarded-Header-Dienst: Die Portal-API vertraut `X-Forwarded-For` nur in der Produktions-Compose-Konfiguration, in der ausschließlich Caddy sie erreichen kann. Den Portal-Port niemals zusätzlich öffentlich veröffentlichen.
@@ -48,7 +48,7 @@ Der Proxy ist kein allgemeiner Forwarded-Header-Dienst: Die Portal-API vertraut 
 Beim Wechsel von einer älteren Version müssen die bestehenden globalen Slash-Commands einmalig gelöscht werden. Der Befehl ersetzt den Discord-Befehlskatalog durch eine leere Liste:
 
 ~~~bash
-docker compose --env-file config/.env run --rm bot dist/discord/clear-commands.js
+docker compose --env-file config/.env.local run --rm bot dist/discord/clear-commands.js
 ~~~
 
 Der Bot braucht im Moderations- und Veröffentlichungschannel nur die Rechte zum Lesen, Schreiben, Einbetten und Anhängen von Dateien. Für Status-DMs muss Discord dem Bot erlauben, Direktnachrichten zu senden. Administrator-Rechte sind nicht nötig.
@@ -80,6 +80,25 @@ versiegelte Umgebung und Secrets bleiben absichtlich ein überprüfter lokaler
 Administrationsschritt. Diese Grenze verhindert, dass ein Repository- oder
 CI-Zugang allein Root-Verhalten auf dem Server verändern kann.
 
+## Überwachung und Wiederherstellung
+
+Phase 4 ergänzt einen root-eigenen Watchdog. Er prüft jede Minute die
+Containerzustände, Neustarts im Zeitfenster, freien Speicher, frische lokale
+PostgreSQL-Checkpoints und die öffentliche HTTPS-Seite. Nur Bot, Worker und
+Portal dürfen bei einem Fehler kontrolliert neu erzeugt werden; PostgreSQL,
+ClamAV und Caddy werden nie automatisch neu gestartet. Hinweise werden zuerst
+haltbar in der Outbox gespeichert und anschließend als Discord-DM an die
+konfigurierte Administrator-ID zugestellt.
+
+Zusätzlich prüft ein GitHub-Workflow die öffentliche Website unabhängig vom
+Server. Dafür wird ausschließlich das GitHub-Produktions-Secret
+`OPERATIONS_WEBHOOK_URL` benötigt: ein Webhook in einen privaten
+Operations-Discord-Channel. Er meldet genau eine Störung und eine Erholung.
+
+Phase 5 enthält einen trockenen Rollback-Check, einen Restore-Test in einem
+Wegwerf-PostgreSQL-Container und das kurze [Betriebs-Runbook](docs/OPERATIONS_RUNBOOK.md).
+Diese Übungen berühren weder die laufende Datenbank noch Docker-Volumes.
+
 ## Texte und Gestaltung
 
 Alle Discord-Texte, Embeds, Farben und Moderationsbuttons stehen in `config/message_config.json`. Die Datei enthält nur noch Moderation, öffentliche Veröffentlichung und die drei Status-DMs (eingegangen, veröffentlicht, abgelehnt) – keine Commands, Chat-Texte oder Einsendeformulare. Platzhalter wie `{{title}}`, `{{reference}}` und `{{publicChannelId}}` werden beim Senden eingesetzt. Die Datei wird beim Start geprüft; fehlt ein Eintrag oder ist sie ungültig, startet der Dienst bewusst nicht mit einer unvollständigen Oberfläche.
@@ -98,7 +117,7 @@ Der Worker bereinigt abgelaufene Sitzungen, OAuth-Versuche und nicht angehängte
 
 ## Vor dem Livegang
 
-Die Zugangsdaten gehören niemals ins Repository. Backups von Datenbank und Dateispeicher sollten außerhalb des Servers liegen und regelmäßig testweise wiederhergestellt werden. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf auf einem Testserver: Portal-Einsendung absenden, Empfangs-DM prüfen, Bot und Worker neu starten, anschließend annehmen und ablehnen.
+Die Zugangsdaten gehören niemals ins Repository. Für diesen Betrieb werden keine zusätzlichen kostenpflichtigen Backups oder Server vorausgesetzt: Vor Migrationen erstellt der Release-Agent nur begrenzte lokale PostgreSQL-Checkpoints auf dem bestehenden Server. Diese sind ein Rückfallpunkt für einen kontrollierten Betrieb, aber kein Ersatz für eine externe Katastrophensicherung. Vor der Adventszeit empfiehlt sich ein kurzer Durchlauf gemäß [Betriebs-Runbook](docs/OPERATIONS_RUNBOOK.md).
 
 Beim Start des Bot- und Worker-Prozesses wird der Discord-Account automatisiert auf **AdventsMärchenland** synchronisiert. Die Portal-Vorschauen verwenden denselben Namen.
 
