@@ -1047,12 +1047,16 @@ class ReleaseAgent:
                 return state
         raise AgentError("Requested rollback target is not a known healthy release")
 
-    def rollback(self, release_id: str) -> None:
+    def rollback(self, release_id: str, *, dry_run: bool = False) -> None:
         current = self.active_state_or_error()
         target = self.known_release(release_id)
         if target.release_id == current.release_id:
             raise AgentError("Requested rollback target is already active")
         self.verify_healthy(current.images)
+        self.ensure_images(target)
+        if dry_run:
+            LOGGER.info("validated manual rollback target %s from active release %s without changing production", target.release_id, current.release_id)
+            return
         try:
             self.rollback_services(target, ("portal", "bot", "worker"))
         except AgentError as error:
@@ -1138,7 +1142,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             if parsed.bootstrap:
                 agent.bootstrap()
             elif parsed.rollback:
-                agent.rollback(parsed.rollback)
+                agent.rollback(parsed.rollback, dry_run=parsed.dry_run)
             elif parsed.status:
                 print(json.dumps(agent.status(), sort_keys=True, indent=2))
             else:

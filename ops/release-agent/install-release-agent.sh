@@ -8,6 +8,7 @@ fi
 
 source_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 watchdog_source_directory="$(cd "${source_directory}/../runtime-watchdog" && pwd)"
+drill_source_directory="$(cd "${source_directory}/../drills" && pwd)"
 install_root="/usr/local/lib/maerchen-bot"
 config_path="/etc/maerchen-bot/release-agent.env"
 watchdog_config_path="/etc/maerchen-bot/runtime-watchdog.env"
@@ -130,6 +131,7 @@ install -m 0644 -o root -g root "${source_directory}/Caddyfile" "${install_root}
 install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.service" /etc/systemd/system/maerchen-release-agent.service
 install -m 0644 -o root -g root "${source_directory}/maerchen-release-agent.timer" /etc/systemd/system/maerchen-release-agent.timer
 install -m 0755 -o root -g root "${watchdog_source_directory}/runtime_watchdog.py" "${install_root}/runtime_watchdog.py"
+install -m 0755 -o root -g root "${drill_source_directory}/verify_restore.py" "${install_root}/verify_restore.py"
 install -m 0644 -o root -g root "${watchdog_source_directory}/maerchen-runtime-watchdog.service" /etc/systemd/system/maerchen-runtime-watchdog.service
 install -m 0644 -o root -g root "${watchdog_source_directory}/maerchen-runtime-watchdog.timer" /etc/systemd/system/maerchen-runtime-watchdog.timer
 ln -sfn "${agent_path}" /usr/local/sbin/maerchen-release-agent
