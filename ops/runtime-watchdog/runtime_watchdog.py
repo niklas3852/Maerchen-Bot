@@ -121,7 +121,9 @@ class Watchdog:
 
     def notify(self, event: str, severity: str, message: str, key: str) -> bool:
         try:
-            self.compose("run", "--rm", "--no-deps", "--pull", "never", "bot", "node", "dist/ops/notify-admin.js", "--event", event, "--severity", severity, "--message", message[:1500], "--dedupe-key", key, capture=False)
+            # The bot image entrypoint is Node; compose run receives only the
+            # script path so the runtime does not look for /app/node.
+            self.compose("run", "--rm", "--no-deps", "--pull", "never", "bot", "dist/ops/notify-admin.js", "--event", event, "--severity", severity, "--message", message[:1500], "--dedupe-key", key, capture=False)
             return True
         except WatchdogError as error:
             print(f"watchdog notification enqueue failed: {error}", file=sys.stderr)
